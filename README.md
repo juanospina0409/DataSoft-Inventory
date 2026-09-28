@@ -179,7 +179,9 @@ En el despliegue mediante `backend-django/Dockerfile`, estos pasos se ejecutan a
 Para reproducir el arranque completo desde cero en local:
 
 ```bash
+cd backend-django
 python3 init_db.py
+cd ..
 ```
 
 En producción, al desplegar una nueva imagen con este `Dockerfile`, `migrate` e `init_db.py` también se ejecutan antes de iniciar Gunicorn.
@@ -282,7 +284,7 @@ uvicorn main:app --port 8001
 
 | Método | Endpoint | Descripción |
 |---|---|---|
-| `POST` | `/api/auth/registrar/` | Registrar un nuevo usuario |
+| `POST` | `/api/auth/register/` | Registrar un nuevo usuario |
 | `POST` | `/api/auth/login/` | Iniciar sesión (devuelve token) |
 | `GET` | `/api/auth/me/` | Obtener perfil del usuario autenticado |
 | `GET/POST` | `/api/empresas/` | Listar / Crear empresas |

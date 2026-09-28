@@ -18,7 +18,6 @@ build/
 .venv/
 venv/
 ENV/
-backend-django/.venv/
 
 # ========================
 # Node.js / Next.js
@@ -57,3 +56,7 @@ microservice-fastapi/scratch/
 
 # Docker (volúmenes locales)
 postgres_data/
+
+# Agents
+frontend-nextjs/src/AGENTS.md
+frontend-nextjs/src/CLAUDE.md

@@ -6,10 +6,6 @@ import os
 
 load_dotenv() 
 
-# para uso local
-# BACKEND_URL = "http://localhost:8000"
-# FASTAPI_URL = "http://localhost:8001"
-
 # para uso en render.com:
 BACKEND_URL = os.getenv("NEXT_PUBLIC_API_URL")
 FASTAPI_URL = os.getenv("NEXT_PUBLIC_FASTAPI_URL")
@@ -101,7 +97,8 @@ def test_flow():
         "precios": {
             "USD": 350.0,
             "COP": 1400000.0
-        }
+        },
+        "cantidad": 50
     }
     res_prod = requests.post(f"{BACKEND_URL}/api/productos/", json=producto_payload, headers=headers)
     if res_prod.status_code not in [200, 201]:
@@ -122,6 +119,7 @@ def test_flow():
         "nombre": "Celular Inteligente Lite",
         "caracteristicas": "8GB RAM, Pantalla OLED",
         "precios": {"USD": 350.0, "COP": 1400000.0},
+        "cantidad": 50,
         "empresa_nombre": "Test Technology S.A.S."
     }]
     res_pdf = requests.post(f"{FASTAPI_URL}/api/micro/pdf/generate", json=pdf_payload)
