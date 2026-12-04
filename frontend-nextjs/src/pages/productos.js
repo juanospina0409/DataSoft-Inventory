@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
-import { Box, Plus, Edit2, Trash2, X, AlertCircle, Sparkles, Wand2 } from 'lucide-react';
+import { Box, Plus, Edit2, Trash2, X, AlertCircle, Sparkles } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
 const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL;
@@ -9,15 +9,29 @@ const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL;
 export default function Productos() {
   const [productos, setProductos] = useState([]);
   const [empresas, setEmpresas] = useState([]);
-  const [user, setUser] = useState({ rol: '' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Cargar datos de usuario
+  const [user] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const savedUser = localStorage.getItem('user');
+      if (savedUser) {
+        try {
+          return JSON.parse(savedUser);
+        } catch (err) {
+          console.error('Error al parsear el usuario:', err);
+        }
+      }
+    }
+    return { rol: '' };
+  });
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState('create'); // 'create' | 'edit'
   const [formError, setFormError] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
 
   // Form Fields
   const [formData, setFormData] = useState({
@@ -29,17 +43,17 @@ export default function Productos() {
     precioUSD: '',
     precioCOP: '',
     precioEUR: '',
-    cantidad: 0
+    cantidad: 0,
   });
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     const token = localStorage.getItem('token');
-    const headers = { 'Authorization': `Token ${token}` };
+    const headers = { Authorization: `Token ${token}` };
 
     try {
       const [resProd, resEmp] = await Promise.all([
         fetch(`${DJANGO_URL}/api/productos/`, { headers }),
-        fetch(`${DJANGO_URL}/api/empresas/`, { headers })
+        fetch(`${DJANGO_URL}/api/empresas/`, { headers }),
       ]);
 
       if (resProd.ok && resEmp.ok) {
@@ -51,19 +65,17 @@ export default function Productos() {
         setError('Error al obtener los datos del servidor');
       }
     } catch (err) {
-      setError('Error de conexión con el backend');
+      setError('Error de conexión con el backend', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    const savedUser = localStorage.getItem('user');
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
-    }
-    fetchData();
-  }, []);
+    queueMicrotask(() => {
+      fetchData();
+    });
+  }, [fetchData]);
 
   const openCreateModal = () => {
     setModalMode('create');
@@ -76,7 +88,7 @@ export default function Productos() {
       precioUSD: '',
       precioCOP: '',
       precioEUR: '',
-      cantidad: 0
+      cantidad: 0,
     });
     setFormError('');
     setIsModalOpen(true);
@@ -93,7 +105,7 @@ export default function Productos() {
       precioUSD: prod.precios.USD || '',
       precioCOP: prod.precios.COP || '',
       precioEUR: prod.precios.EUR || '',
-      cantidad: prod.cantidad || 0
+      cantidad: prod.cantidad || 0,
     });
     setFormError('');
     setIsModalOpen(true);
@@ -118,19 +130,31 @@ export default function Productos() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre: formData.nombre,
-          caracteristicas: formData.caracteristicas || 'Ninguna características especificada'
-        })
+          caracteristicas: formData.caracteristicas || 'Ninguna características especificada',
+        }),
       });
       if (res.ok) {
         const data = await res.json();
-        setFormData(prev => ({ ...prev, caracteristicas: data.suggested }));
+        setFormData((prev) => ({ ...prev, caracteristicas: data.suggested }));
       } else {
         setFormError('No se pudo obtener sugerencia de la IA.');
       }
     } catch (err) {
-      setFormError('Error de red al conectar con el microservicio de IA');
+      setFormError('Error de red al conectar con el microservicio de IA', err);
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handleToggleSelect = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  };
+
+  const handleToggleSelectAll = () => {
+    if (selectedIds.length === productos.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(productos.map((p) => p.id));
     }
   };
 
@@ -140,7 +164,9 @@ export default function Productos() {
     const token = localStorage.getItem('token');
 
     if (!formData.empresa) {
-      setFormError('Debe asociar el producto a una empresa. Registre una empresa primero si no hay.');
+      setFormError(
+        'Debe asociar el producto a una empresa. Registre una empresa primero si no hay.'
+      );
       return;
     }
 
@@ -161,12 +187,13 @@ export default function Productos() {
       caracteristicas: formData.caracteristicas,
       empresa: formData.empresa,
       precios,
-      cantidad: formData.cantidad ? parseInt(formData.cantidad) : 0
+      cantidad: formData.cantidad ? parseInt(formData.cantidad) : 0,
     };
 
-    const url = modalMode === 'create'
-      ? `${DJANGO_URL}/api/productos/`
-      : `${DJANGO_URL}/api/productos/${formData.id}/`;
+    const url =
+      modalMode === 'create'
+        ? `${DJANGO_URL}/api/productos/`
+        : `${DJANGO_URL}/api/productos/${formData.id}/`;
 
     const method = modalMode === 'create' ? 'POST' : 'PUT';
 
@@ -175,9 +202,9 @@ export default function Productos() {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Token ${token}`
+          Authorization: `Token ${token}`,
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -191,18 +218,20 @@ export default function Productos() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action: modalMode === 'create' ? 'CREAR_PRODUCTO' : 'EDITAR_PRODUCTO',
-              details: `Producto Código ${formData.codigo}, Nombre '${formData.nombre}', Empresa NIT ${formData.empresa}`
-            })
+              details: `Producto Código ${formData.codigo}, Nombre '${formData.nombre}', Empresa NIT ${formData.empresa}`,
+            }),
           });
         } catch (bcErr) {
           console.error(bcErr);
         }
       } else {
         const data = await res.json();
-        setFormError(data.error || 'Error al guardar el producto. Verifique que el código sea único.');
+        setFormError(
+          data.error || 'Error al guardar el producto. Verifique que el código sea único.'
+        );
       }
     } catch (err) {
-      setFormError('Error de red al guardar el producto');
+      setFormError('Error de red al guardar el producto', err);
     }
   };
 
@@ -210,17 +239,18 @@ export default function Productos() {
     if (!confirm(`¿Está seguro de que desea eliminar el producto ${nombre} (${codigo})?`)) {
       return;
     }
+    await performDelete(id, codigo, nombre);
+  };
 
+  const performDelete = async (id, codigo, nombre) => {
     const token = localStorage.getItem('token');
     try {
       const res = await fetch(`${DJANGO_URL}/api/productos/${id}/`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Token ${token}` }
+        headers: { Authorization: `Token ${token}` },
       });
 
       if (res.ok) {
-        fetchData();
-
         // Registrar en Blockchain
         try {
           await fetch(`${FASTAPI_URL}/api/micro/blockchain/add`, {
@@ -228,18 +258,47 @@ export default function Productos() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action: 'ELIMINAR_PRODUCTO',
-              details: `Producto Código ${codigo}, Nombre '${nombre}'`
-            })
+              details: `Producto Código ${codigo}, Nombre '${nombre}'`,
+            }),
           });
         } catch (bcErr) {
           console.error(bcErr);
         }
-      } else {
-        alert('Error al eliminar el producto.');
+        return true;
       }
+      return false;
     } catch (err) {
-      alert('Error de red al eliminar el producto');
+      console.error(err);
+      return false;
     }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 1) {
+      if (!confirm(`¿Está seguro de que desea eliminar el producto seleccionado?`)) {
+        return;
+      }
+    } else {
+      if (
+        !confirm(
+          `¿Está seguro de que desea eliminar los ${selectedIds.length} productos seleccionados?`
+        )
+      ) {
+        return;
+      }
+    }
+
+    const productsToDelete = productos.filter((p) => selectedIds.includes(p.id));
+
+    let deletedCount = 0;
+    for (const prod of productsToDelete) {
+      const success = await performDelete(prod.id, prod.codigo, prod.nombre);
+      if (success) deletedCount++;
+    }
+
+    alert(`Se eliminaron ${deletedCount} productos.`);
+    setSelectedIds([]);
+    fetchData();
   };
 
   const isAdm = user.rol === 'Administrador';
@@ -256,10 +315,22 @@ export default function Productos() {
           <p className="page-subtitle">Visualización y gestión del catálogo global de productos</p>
         </div>
         {isAdm && (
-          <button onClick={openCreateModal} className="btn btn-primary" style={{ width: 'auto' }}>
-            <Plus size={18} />
-            <span>Registrar Producto</span>
-          </button>
+          <div style={{ display: 'flex', gap: '1rem' }}>
+            {selectedIds.length > 0 && (
+              <button
+                onClick={handleBulkDelete}
+                className="btn btn-danger"
+                style={{ width: 'auto' }}
+              >
+                <Trash2 size={18} />
+                <span>Eliminar Seleccionados ({selectedIds.length})</span>
+              </button>
+            )}
+            <button onClick={openCreateModal} className="btn btn-primary" style={{ width: 'auto' }}>
+              <Plus size={18} />
+              <span>Registrar Producto</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -271,19 +342,30 @@ export default function Productos() {
       )}
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>Cargando listado...</div>
+        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+          Cargando listado...
+        </div>
       ) : productos.length === 0 ? (
-        <div style={{
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '1rem',
-          padding: '3rem',
-          textAlign: 'center',
-          color: 'var(--text-muted)'
-        }}>
-          <Box size={48} style={{ strokeWidth: 1, marginBottom: '1rem', color: 'var(--primary)' }} />
+        <div
+          style={{
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '1rem',
+            padding: '3rem',
+            textAlign: 'center',
+            color: 'var(--text-muted)',
+          }}
+        >
+          <Box
+            size={48}
+            style={{ strokeWidth: 1, marginBottom: '1rem', color: 'var(--primary)' }}
+          />
           <p>No hay productos registrados en el catálogo.</p>
-          {isAdm && <p style={{ fontSize: '0.9rem', marginTop: '0.5rem' }}>Utiliza el botón de arriba para registrar uno nuevo.</p>}
+          {isAdm && (
+            <p style={{ fontSize: '0.9rem', marginTop: '0.5rem' }}>
+              Utiliza el botón de arriba para registrar uno nuevo.
+            </p>
+          )}
         </div>
       ) : (
         <div className="table-container">
@@ -291,6 +373,13 @@ export default function Productos() {
             <table className="data-table">
               <thead>
                 <tr>
+                  <th style={{ width: '40px' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.length === productos.length && productos.length > 0}
+                      onChange={handleToggleSelectAll}
+                    />
+                  </th>
                   <th>Código</th>
                   <th>Nombre</th>
                   <th>Empresa</th>
@@ -303,18 +392,34 @@ export default function Productos() {
               <tbody>
                 {productos.map((prod) => (
                   <tr key={prod.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(prod.id)}
+                        onChange={() => handleToggleSelect(prod.id)}
+                      />
+                    </td>
                     <td style={{ fontWeight: '700' }}>{prod.codigo}</td>
                     <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>{prod.nombre}</td>
                     <td style={{ color: 'var(--primary)', fontWeight: '500' }}>
                       {prod.empresa_detalle ? prod.empresa_detalle.nombre : prod.empresa}
                     </td>
-                    <td style={{ maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={prod.caracteristicas}>
+                    <td
+                      style={{
+                        maxWidth: '250px',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                      title={prod.caracteristicas}
+                    >
                       {prod.caracteristicas}
                     </td>
                     <td>
                       {Object.entries(prod.precios).map(([moneda, valor]) => (
                         <span key={moneda} className="price-badge">
-                          {moneda === 'USD' ? '$' : moneda === 'EUR' ? '€' : '$'} {valor.toLocaleString()} {moneda}
+                          {moneda === 'USD' ? '$' : moneda === 'EUR' ? '€' : '$'}{' '}
+                          {valor.toLocaleString()} {moneda}
                         </span>
                       ))}
                     </td>
@@ -372,7 +477,9 @@ export default function Productos() {
             <form onSubmit={handleFormSubmit}>
               <div className="form-row">
                 <div className="form-group">
-                  <label className="form-label" htmlFor="codigo">Código Único</label>
+                  <label className="form-label" htmlFor="codigo">
+                    Código Único
+                  </label>
                   <input
                     id="codigo"
                     name="codigo"
@@ -386,7 +493,9 @@ export default function Productos() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label" htmlFor="nombre">Nombre del Producto</label>
+                  <label className="form-label" htmlFor="nombre">
+                    Nombre del Producto
+                  </label>
                   <input
                     id="nombre"
                     name="nombre"
@@ -401,7 +510,9 @@ export default function Productos() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="empresa">Empresa Propietaria</label>
+                <label className="form-label" htmlFor="empresa">
+                  Empresa Propietaria
+                </label>
                 <select
                   id="empresa"
                   name="empresa"
@@ -410,7 +521,9 @@ export default function Productos() {
                   onChange={handleInputChange}
                   required
                 >
-                  <option value="" disabled>Seleccione una empresa</option>
+                  <option value="" disabled>
+                    Seleccione una empresa
+                  </option>
                   {empresas.map((emp) => (
                     <option key={emp.nit} value={emp.nit}>
                       {emp.nombre} (NIT: {emp.nit})
@@ -420,8 +533,21 @@ export default function Productos() {
               </div>
 
               <div className="form-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <label className="form-label" htmlFor="caracteristicas" style={{ marginBottom: 0 }}>Características</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: '0.5rem',
+                  }}
+                >
+                  <label
+                    className="form-label"
+                    htmlFor="caracteristicas"
+                    style={{ marginBottom: 0 }}
+                  >
+                    Características
+                  </label>
                   <button
                     type="button"
                     onClick={handleAISuggest}
@@ -434,7 +560,7 @@ export default function Productos() {
                       borderColor: 'var(--primary)',
                       color: 'var(--text-main)',
                       fontSize: '0.75rem',
-                      background: 'rgba(99, 102, 241, 0.1)'
+                      background: 'rgba(99, 102, 241, 0.1)',
                     }}
                     disabled={aiLoading}
                   >
@@ -457,7 +583,9 @@ export default function Productos() {
               <label className="form-label">Precios por Moneda (Mínimo uno)</label>
               <div className="form-row" style={{ marginBottom: '2rem' }}>
                 <div className="form-group">
-                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="precioUSD">Precio en USD ($)</label>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="precioUSD">
+                    Precio en USD ($)
+                  </label>
                   <input
                     id="precioUSD"
                     name="precioUSD"
@@ -470,7 +598,9 @@ export default function Productos() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="precioCOP">Precio en COP ($)</label>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="precioCOP">
+                    Precio en COP ($)
+                  </label>
                   <input
                     id="precioCOP"
                     name="precioCOP"
@@ -482,7 +612,9 @@ export default function Productos() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="precioEUR">Precio en EUR (€)</label>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="precioEUR">
+                    Precio en EUR (€)
+                  </label>
                   <input
                     id="precioEUR"
                     name="precioEUR"
@@ -495,7 +627,9 @@ export default function Productos() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="cantidad">Cantidad en Inventario</label>
+                  <label className="form-label" style={{ fontSize: '0.75rem' }} htmlFor="cantidad">
+                    Cantidad en Inventario
+                  </label>
                   <input
                     id="cantidad"
                     name="cantidad"
@@ -508,9 +642,13 @@ export default function Productos() {
                   />
                 </div>
               </div>
-              
+
               <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn-outline">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="btn btn-outline"
+                >
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary">

@@ -11,46 +11,59 @@ export default function Layout({ children }) {
     const token = localStorage.getItem('token');
     const isPublicPage = ['/login', '/register'].includes(router.pathname);
 
-    if (!token) {
-      setIsAuthenticated(false);
-      if (!isPublicPage) {
-        router.push('/login');
+    const hasToken = Boolean(token);
+
+    // Evitamos ejecutar setState de forma síncrona envolviendo el bloque en una microtarea
+    queueMicrotask(() => {
+      setIsAuthenticated(hasToken);
+
+      if (!hasToken) {
+        if (!isPublicPage) {
+          router.push('/login');
+        } else {
+          setLoading(false);
+        }
       } else {
-        setLoading(false);
+        if (isPublicPage) {
+          router.push('/');
+        } else {
+          setLoading(false);
+        }
       }
-    } else {
-      setIsAuthenticated(true);
-      if (isPublicPage) {
-        router.push('/');
-      } else {
-        setLoading(false);
-      }
-    }
-  }, [router.pathname]);
+    });
+  }, [router, router.pathname]);
 
   if (loading) {
     return (
-      <div style={{
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        alignItems: 'center',
-        height: '100vh',
-        gap: '1rem',
-        backgroundColor: '#0b0f19'
-      }}>
-        <div style={{
-          width: '2.5rem',
-          height: '2.5rem',
-          border: '3px solid rgba(99, 102, 241, 0.2)',
-          borderTopColor: '#6366f1',
-          borderRadius: '50%',
-          animation: 'spin 1s linear infinite'
-        }} />
-        <span style={{ color: '#94a3b8', fontSize: '0.9rem', fontWeight: '500' }}>Cargando inventario...</span>
-        <style jsx>{`
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          height: '100vh',
+          gap: '1rem',
+          backgroundColor: '#0b0f19',
+        }}
+      >
+        <div
+          style={{
+            width: '2.5rem',
+            height: '2.5rem',
+            border: '3px solid rgba(99, 102, 241, 0.2)',
+            borderTopColor: '#6366f1',
+            borderRadius: '50%',
+            animation: 'spin 1s linear infinite',
+          }}
+        />
+        <span style={{ color: '#94a3b8', fontSize: '0.9rem', fontWeight: '500' }}>
+          Cargando inventario...
+        </span>
+        <style>{`
           @keyframes spin {
-            to { transform: rotate(360deg); }
+            to {
+              transform: rotate(360deg);
+            }
           }
         `}</style>
       </div>
@@ -61,10 +74,8 @@ export default function Layout({ children }) {
 
   return (
     <div className="app-container">
-      {!isPublicPage && <Navbar />}
-      <main className={isPublicPage ? '' : 'main-content'}>
-        {children}
-      </main>
+      {isAuthenticated && !isPublicPage && <Navbar />}
+      <main className={isPublicPage ? '' : 'main-content'}>{children}</main>
     </div>
   );
 }

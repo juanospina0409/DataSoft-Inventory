@@ -1,0 +1,11 @@
+.git
+.pytest_cache
+.ruff_cache
+.venv
+venv
+**/__pycache__
+**/node_modules
+**/.next
+postgres_data
+datasoftean_postgres_data
+.env

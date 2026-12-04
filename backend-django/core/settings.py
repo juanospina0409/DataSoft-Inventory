@@ -10,15 +10,17 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
-import environ
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import environ
 
 env = environ.Env()
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 environ.Env.read_env(env_file=str(BASE_DIR.parent / '.env'))
+SECRET_KEY = env('DJANGO_SECRET_KEY')
 # Configuración para enlazar la capa de dominio
 DOMAIN_PATH = BASE_DIR.parent / 'domain-package'
 
@@ -28,17 +30,18 @@ if str(DOMAIN_PATH) not in sys.path:
 # Configuración estándar que Django necesita para arrancar internamente
 DJANGO_BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = env('DJANGO_SECRET_KEY')
-
 # DEBUG NO EJECUTAR EN PRODUCCIÓN
 DEBUG = False
 
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[
-    'backend-django-3dq5.onrender.com',
-    'localhost',
-    '127.0.0.1',
-    '*'  #Si se prefiere permitir cualquier host durante la prueba
-])
+ALLOWED_HOSTS = env.list(
+    'ALLOWED_HOSTS',
+    default=[
+        'backend-django-3dq5.onrender.com',
+        'localhost',
+        '127.0.0.1',
+        '*',  # Si se prefiere permitir cualquier host durante la prueba
+    ],
+)
 
 
 # Application definition

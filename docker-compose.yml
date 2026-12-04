@@ -10,5 +10,73 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend-django/Dockerfile
+    container_name: lite_backend
+    command: sh -c "python manage.py migrate --noinput && python init_db.py && python manage.py runserver 0.0.0.0:8000"
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      FASTAPI_SERVICE_URL: http://fastapi:8001
+      PYTHONPATH: /domain-package
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend-django:/app
+      - ./domain-package:/domain-package
+    depends_on:
+      db:
+        condition: service_healthy
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: microservice-fastapi/Dockerfile
+    container_name: lite_fastapi
+    command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: /domain-package
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./microservice-fastapi:/app
+      - ./domain-package:/domain-package
+      - ./.env:/.env:ro
+
+  frontend:
+    build:
+      context: ./frontend-nextjs
+      dockerfile: Dockerfile
+    container_name: lite_frontend
+    command: npx next dev -H 0.0.0.0 -p 3000
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      WATCHPACK_POLLING: "true"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend-nextjs:/app
+      - /app/node_modules
+      - /app/.next
+      - ./.env:/.env:ro
+    depends_on:
+      - backend
+      - fastapi
+
 volumes:
   postgres_data:
