@@ -4,7 +4,7 @@
 
 ## 🎬 Video de Presentación
 
-[▶️ Ver demo de la plataforma (DataSoft_demo.mp4)](presentation/DataSoft_demo.mp4)
+https://github.com/user-attachments/assets/b426c01e-78a2-4b4d-a322-0149bda94743
 
 ---
 
