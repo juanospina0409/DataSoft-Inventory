@@ -2,6 +2,10 @@
 
 > **Aplicación fullstack** de gestión de inventarios empresariales construida con **Django + FastAPI + Next.js + PostgreSQL**, siguiendo principios de Arquitectura Limpia y microservicios.
 
+## 🎬 Video de Presentación
+
+[▶️ Ver demo de la plataforma (DataSoft_demo.mp4)](presentation/DataSoft_demo.mp4)
+
 ---
 
 ## Tabla de Contenidos
