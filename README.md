@@ -112,13 +112,6 @@ cd ..
 pip-compile requirements.in
 ```
 
-**Usuarios de semilla (creados por `init_db.py`):**
-
-| Correo | Contraseña | Rol |
-|---|---|---|
-| `admin@litetest.com` | `password123` | Administrador |
-| `externo@litetest.com` | `password123` | Externo |
-
 ### 4. Configurar el Microservicio (FastAPI)
 
 ```bash

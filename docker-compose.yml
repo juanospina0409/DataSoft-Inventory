@@ -1,7 +1,7 @@
 services:
   db:
     image: ankane/pgvector:latest # Contenedor oficial con pgvector preinstalado para la IA
-    container_name: lite_postgres
+    container_name: datasoft_postgres
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -20,7 +20,7 @@ services:
     build:
       context: .
       dockerfile: backend-django/Dockerfile
-    container_name: lite_backend
+    container_name: datasoft_backend
     command: sh -c "python manage.py migrate --noinput && python init_db.py && python manage.py runserver 0.0.0.0:8000"
     env_file:
       - .env
@@ -42,7 +42,7 @@ services:
     build:
       context: .
       dockerfile: microservice-fastapi/Dockerfile
-    container_name: lite_fastapi
+    container_name: datasoft_fastapi
     command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
     env_file:
       - .env
@@ -60,7 +60,7 @@ services:
     build:
       context: ./frontend-nextjs
       dockerfile: Dockerfile
-    container_name: lite_frontend
+    container_name: datasoft_frontend
     command: npx next dev -H 0.0.0.0 -p 3000
     env_file:
       - .env

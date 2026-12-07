@@ -21,7 +21,7 @@ def test_flow():
 
     # 1. Probar Login de Administrador
     print('\n1. Probando Login de Administrador...')
-    admin_payload = {'correo': 'admin@litetest.com', 'password': 'password123'}
+    admin_payload = {'correo': 'admin@datatest.com', 'password': 'password123'}
     res = requests.post(f'{BACKEND_URL}/api/auth/login/', json=admin_payload)
     if res.status_code != 200:
         print(f'Error al iniciar sesion como admin: {res.status_code} - {res.text}')
@@ -41,7 +41,7 @@ def test_flow():
 
     # 3. Probar Login de Externo
     print('\n3. Probando Login de Usuario Externo...')
-    extern_payload = {'correo': 'externo@litetest.com', 'password': 'password123'}
+    extern_payload = {'correo': 'externo@datatest.com', 'password': 'password123'}
     res_ext = requests.post(f'{BACKEND_URL}/api/auth/login/', json=extern_payload)
     if res_ext.status_code != 200:
         print(f'Error al iniciar sesion como externo: {res_ext.text}')
@@ -141,7 +141,7 @@ def test_flow():
 
     # 7. Probar Microservicio FastAPI: Envío de correo (simulado)
     print('\n7. Probando envio de correo simulado en FastAPI...')
-    email_payload = {'email': 'test-user@litetest.com', 'productos': pdf_payload}
+    email_payload = {'email': 'test-user@datatest.com', 'productos': pdf_payload}
     res_email = requests.post(f'{FASTAPI_URL}/api/micro/email/send-pdf', json=email_payload)
     if res_email.status_code != 200:
         print(f'Advertencia: No se pudo enviar el correo (posible falta de BREVO_API_KEY). Codigo: {res_email.status_code} - Detalle: {res_email.text}')
