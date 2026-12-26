@@ -153,6 +153,8 @@ Consulta el archivo [`.env.example`](.env.example) como plantilla:
 | `DB_NAME` | Nombre de la base de datos | `lite_db` |
 | `DB_PORT` | Puerto de la base de datos (por defecto) | `5432` |
 | `ADMIN_PASSWORD` | Contraseña inicial de `admin@datatest.com`. Sin ella, esa cuenta no puede entrar | *(elige una propia)* |
+| `INTERNAL_API_KEY` | Clave compartida entre Django y FastAPI. Sin ella, la IA y el correo quedan desactivados | *(genera una propia)* |
+| `BACKEND_URL` | URL de Django que usa FastAPI para validar sesiones | `http://127.0.0.1:8000` |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para IA) | `tu_api_key_aqui` |
 | `BREVO_API_KEY` | API Key de Brevo (para envío de correos) | `tu_api_key_de_brevo` |
 
@@ -166,6 +168,8 @@ Cuando el proyecto se encuentra desplegado en producción, las variables se conf
   * `GEMINI_API_KEY`: API Key para el copiloto de IA de Google Gemini.
   * Variables de la base de datos PostgreSQL de producción (`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_HOST`).
   * `DJANGO_SECRET_KEY`: Llave secreta para Django.
+  * `INTERNAL_API_KEY`: La misma clave en los dos servicios.
+  * `LIMITE_IA_EQUIPO`, `LIMITE_IA_IP`, `LIMITE_IA_TOTAL`, `LIMITE_CORREO_EQUIPO`, `LIMITE_CORREO_IP` y `LIMITE_CORREO_TOTAL` (opcionales, en Django): cambian los límites diarios.
   * `ADMIN_PASSWORD`: Contraseña inicial del administrador (solo en el backend Django).
 
 * **En Vercel** (Frontend Next.js):
@@ -263,6 +267,15 @@ npm run dev
 | `GET/PUT/DELETE` | `/api/productos/{id}/` | Detalle / Editar / Eliminar producto |
 
 ### Microservicio FastAPI (`http://127.0.0.1:8001`)
+
+Salvo `/` y `/health`, todos exigen el encabezado `Authorization: Token <token>` que devuelve el login de Django.
+
+| Límite diario | Por equipo | Por IP | Total de la aplicación |
+|---|---|---|---|
+| Sugerencias de IA | 4 | 8 | 15 |
+| Correos | 4 | 8 | 30 |
+
+Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la cuota de Gemini.
 
 | Método | Endpoint | Descripción |
 |---|---|---|

@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
-import { Cpu, ShieldCheck, ShieldAlert, Sparkles, RefreshCw, Layers } from 'lucide-react';
-
-const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL;
+import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
+import {
+  AlertCircle,
+  Cpu,
+  ShieldCheck,
+  ShieldAlert,
+  Sparkles,
+  RefreshCw,
+  Layers,
+} from 'lucide-react';
 
 export default function Copiloto() {
   const [ledger, setLedger] = useState({ chain: [], is_valid: true, length: 0 });
@@ -13,12 +20,14 @@ export default function Copiloto() {
   const [aiName, setAiName] = useState('');
   const [aiFeatures, setAiFeatures] = useState('');
   const [aiResult, setAiResult] = useState('');
+  const [aiError, setAiError] = useState('');
+  const [aiRestantes, setAiRestantes] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
 
   const fetchLedger = useCallback(async () => {
     setLoadingLedger(true);
     try {
-      const res = await fetch(`${FASTAPI_URL}/api/micro/blockchain/ledger`);
+      const res = await llamarMicroservicio('/api/micro/blockchain/ledger');
       if (res.ok) {
         const data = await res.json();
         setLedger(data);
@@ -42,25 +51,24 @@ export default function Copiloto() {
 
     setAiLoading(true);
     setAiResult('');
+    setAiError('');
 
     try {
-      const res = await fetch(`${FASTAPI_URL}/api/micro/ai/suggest`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nombre: aiName,
-          caracteristicas: aiFeatures || 'Sin especificar',
-        }),
+      const res = await llamarMicroservicio('/api/micro/ai/suggest', {
+        nombre: aiName,
+        caracteristicas: aiFeatures || 'Sin especificar',
       });
 
       if (res.ok) {
         const data = await res.json();
         setAiResult(data.suggested);
+        setAiRestantes(data.restantes);
       } else {
-        setAiResult('Error al procesar la sugerencia');
+        setAiError(await mensajeDeError(res, 'Error al procesar la sugerencia'));
       }
     } catch (err) {
-      setAiResult('Error de conexión con el microservicio de IA', err);
+      console.error(err);
+      setAiError('Error de conexión con el microservicio de IA');
     } finally {
       setAiLoading(false);
     }
@@ -150,6 +158,13 @@ export default function Copiloto() {
             </button>
           </form>
 
+          {aiError && (
+            <div className="alert alert-danger">
+              <AlertCircle size={18} />
+              <span>{aiError}</span>
+            </div>
+          )}
+
           {aiResult && (
             <div
               style={{
@@ -173,6 +188,9 @@ export default function Copiloto() {
               </h4>
               <p style={{ fontSize: '0.95rem', lineHeight: '1.5', color: 'var(--text-main)' }}>
                 {aiResult}
+              </p>
+              <p style={{ fontSize: '0.8rem', marginTop: '0.75rem', color: 'var(--text-muted)' }}>
+                Sugerencias restantes hoy: {aiRestantes}
               </p>
             </div>
           )}

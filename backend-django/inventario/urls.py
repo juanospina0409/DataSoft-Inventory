@@ -1,6 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .uso import registrar_uso
 from .views import (
     EmpresaViewSet,
     ProductoViewSet,
@@ -20,5 +21,6 @@ urlpatterns = [
     path('auth/register/', registrar_usuario, name='registrar_usuario'),
     path('auth/login/', login_usuario, name='login_usuario'),
     path('auth/me/', obtener_perfil, name='obtener_perfil'),
+    path('uso/<str:servicio>/', registrar_uso, name='registrar_uso'),
     path('api/health/', health_check, name='health_check'),
 ]

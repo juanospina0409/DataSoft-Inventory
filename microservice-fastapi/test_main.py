@@ -3,10 +3,31 @@ from types import SimpleNamespace
 
 import main
 import pytest
+import seguridad
 from fastapi.testclient import TestClient
 from main import _format_precios, _format_rich_text, app
 
-client = TestClient(app)
+client = TestClient(app, headers={'Authorization': 'Token sesion-valida', 'X-Equipo': 'equipo-1'})
+anonimo = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def django(monkeypatch):
+    """Simula a Django: acepta una sola sesión y guarda los usos que se le consultan."""
+    estado = SimpleNamespace(usos=[], respuesta_uso=(200, {'restantes': 3}))
+
+    def request_falso(metodo, url, headers, **opciones):
+        if headers['Authorization'] != 'Token sesion-valida':
+            return SimpleNamespace(status_code=401)
+        if url.endswith('/api/auth/me/'):
+            return SimpleNamespace(status_code=200)
+        estado.usos.append((url.split('/api/')[1], headers['X-Clave-Interna'], opciones['json']))
+        codigo, datos = estado.respuesta_uso
+        return SimpleNamespace(status_code=codigo, json=lambda: datos)
+
+    monkeypatch.setenv('INTERNAL_API_KEY', 'clave-interna')
+    monkeypatch.setattr(seguridad.requests, 'request', request_falso)
+    return estado
 
 
 def test_health_check():
@@ -123,7 +144,7 @@ def test_ia_devuelve_la_sugerencia(monkeypatch):
     )
     response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
     assert response.status_code == 200
-    assert response.json() == {'suggested': 'Descripción mejorada'}
+    assert response.json() == {'suggested': 'Descripción mejorada', 'restantes': 3}
 
 
 def test_ia_sin_clave_configurada(monkeypatch):
@@ -131,3 +152,59 @@ def test_ia_sin_clave_configurada(monkeypatch):
     response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
     assert response.status_code == 500
     assert 'GEMINI_API_KEY' in response.json()['detail']
+
+
+RUTAS_PROTEGIDAS = [
+    ('POST', '/api/micro/pdf/generate', []),
+    ('POST', '/api/micro/email/send-pdf', {'email': 'a@example.com', 'productos': []}),
+    ('POST', '/api/micro/ai/suggest', {'nombre': 'Portátil', 'caracteristicas': '16GB'}),
+    ('POST', '/api/micro/blockchain/add', {'action': 'FALSO', 'details': 'detalle'}),
+    ('GET', '/api/micro/blockchain/ledger', None),
+]
+
+
+@pytest.mark.parametrize('metodo, ruta, datos', RUTAS_PROTEGIDAS)
+def test_exige_una_sesion_valida(metodo, ruta, datos, django, cadena):
+    assert anonimo.request(metodo, ruta, json=datos).status_code == 401
+    assert anonimo.request(metodo, ruta, json=datos, headers={'Authorization': 'Token falso'}).status_code == 401
+    assert django.usos == []
+    assert len(cadena) == 1
+
+
+def test_solo_health_y_raiz_son_publicas():
+    """Falla si se agrega una ruta nueva sin protegerla."""
+    publicas = {'/', '/health', '/openapi.json', '/docs', '/docs/oauth2-redirect', '/redoc'}
+    protegidas = {ruta for _, ruta, _ in RUTAS_PROTEGIDAS}
+    assert {r.path for r in app.routes} == publicas | protegidas
+
+
+@pytest.mark.parametrize('codigo_django, esperado', [(429, 429), (403, 503)])
+def test_sin_usos_disponibles_no_llama_a_gemini_ni_a_brevo(codigo_django, esperado, django, monkeypatch):
+    def post_prohibido(*args, **kwargs):
+        raise AssertionError('No debió llamar al servicio externo')
+
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    monkeypatch.setenv('BREVO_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(main.requests, 'post', post_prohibido)
+    django.respuesta_uso = (codigo_django, {})
+    for _, ruta, datos in RUTAS_PROTEGIDAS[1:3]:
+        assert client.post(ruta, json=datos).status_code == esperado
+
+
+def test_informa_a_django_el_equipo_y_la_ip_real(django, monkeypatch):
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    django.respuesta_uso = (429, {})
+    client.post(
+        '/api/micro/ai/suggest',
+        json={'nombre': 'Portátil', 'caracteristicas': ''},
+        headers={'CF-Connecting-IP': '1.1.1.1', 'X-Forwarded-For': '9.9.9.9'},
+    )
+    assert django.usos == [('uso/ia/', 'clave-interna', {'equipo': 'equipo-1', 'ip': '1.1.1.1'})]
+
+
+def test_si_django_no_responde_no_deja_pasar(monkeypatch):
+    def sin_conexion(*args, **kwargs):
+        raise seguridad.requests.exceptions.ConnectionError
+
+    monkeypatch.setattr(seguridad.requests, 'request', sin_conexion)
+    assert client.get('/api/micro/blockchain/ledger').status_code == 503

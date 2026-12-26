@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
+import { llamarMicroservicio } from '../lib/microservicio';
 import {
   ClipboardList,
   Download,
@@ -12,7 +13,6 @@ import {
 } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
-const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL;
 
 export default function Inventario() {
   const [productos, setProductos] = useState([]);
@@ -67,13 +67,7 @@ export default function Inventario() {
     if (productos.length === 0) return;
 
     try {
-      const res = await fetch(`${FASTAPI_URL}/api/micro/pdf/generate`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(getProductDTOList()),
-      });
+      const res = await llamarMicroservicio('/api/micro/pdf/generate', getProductDTOList());
 
       if (res.ok) {
         const blob = await res.blob();
@@ -102,15 +96,9 @@ export default function Inventario() {
     setEmailStatus(null);
 
     try {
-      const res = await fetch(`${FASTAPI_URL}/api/micro/email/send-pdf`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email,
-          productos: getProductDTOList(),
-        }),
+      const res = await llamarMicroservicio('/api/micro/email/send-pdf', {
+        email,
+        productos: getProductDTOList(),
       });
 
       const data = await res.json();

@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
+import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
 import { Box, Plus, Edit2, Trash2, X, AlertCircle, Sparkles } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
-const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL;
 
 export default function Productos() {
   const [productos, setProductos] = useState([]);
@@ -125,19 +125,15 @@ export default function Productos() {
     setAiLoading(true);
     setFormError('');
     try {
-      const res = await fetch(`${FASTAPI_URL}/api/micro/ai/suggest`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nombre: formData.nombre,
-          caracteristicas: formData.caracteristicas || 'Ninguna características especificada',
-        }),
+      const res = await llamarMicroservicio('/api/micro/ai/suggest', {
+        nombre: formData.nombre,
+        caracteristicas: formData.caracteristicas || 'Ninguna características especificada',
       });
       if (res.ok) {
         const data = await res.json();
         setFormData((prev) => ({ ...prev, caracteristicas: data.suggested }));
       } else {
-        setFormError('No se pudo obtener sugerencia de la IA.');
+        setFormError(await mensajeDeError(res, 'No se pudo obtener sugerencia de la IA.'));
       }
     } catch (err) {
       setFormError('Error de red al conectar con el microservicio de IA', err);
@@ -213,13 +209,9 @@ export default function Productos() {
 
         // Registrar en Blockchain
         try {
-          await fetch(`${FASTAPI_URL}/api/micro/blockchain/add`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: modalMode === 'create' ? 'CREAR_PRODUCTO' : 'EDITAR_PRODUCTO',
-              details: `Producto Código ${formData.codigo}, Nombre '${formData.nombre}', Empresa NIT ${formData.empresa}`,
-            }),
+          await llamarMicroservicio('/api/micro/blockchain/add', {
+            action: modalMode === 'create' ? 'CREAR_PRODUCTO' : 'EDITAR_PRODUCTO',
+            details: `Producto Código ${formData.codigo}, Nombre '${formData.nombre}', Empresa NIT ${formData.empresa}`,
           });
         } catch (bcErr) {
           console.error(bcErr);
@@ -253,13 +245,9 @@ export default function Productos() {
       if (res.ok) {
         // Registrar en Blockchain
         try {
-          await fetch(`${FASTAPI_URL}/api/micro/blockchain/add`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'ELIMINAR_PRODUCTO',
-              details: `Producto Código ${codigo}, Nombre '${nombre}'`,
-            }),
+          await llamarMicroservicio('/api/micro/blockchain/add', {
+            action: 'ELIMINAR_PRODUCTO',
+            details: `Producto Código ${codigo}, Nombre '${nombre}'`,
           });
         } catch (bcErr) {
           console.error(bcErr);

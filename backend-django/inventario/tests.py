@@ -3,11 +3,12 @@ from importlib import import_module
 from unittest.mock import patch
 
 from django.apps import apps
+from django.test import override_settings
 from init_db import setup_users
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import EmpresaModel, ProductoModel, UsuarioModel
+from .models import EmpresaModel, ProductoModel, UsoServicioModel, UsuarioModel
 
 CLAVES = {'admin@datatest.com': 'clave-admin-de-prueba', 'externo@datatest.com': 'password123'}
 EMPRESA = {'nit': '900-1', 'nombre': 'Datasoft', 'direccion': 'Calle 1', 'telefono': '555-5555'}
@@ -211,3 +212,61 @@ class InventarioTests(ApiTestCase):
         respuesta = self.client.post('/api/productos/', datos_producto(), format='json')
         self.assertEqual(respuesta.status_code, 400)
         self.assertIn('codigo', respuesta.data)
+
+
+LIMITES = {'ia': {'equipo': 2, 'ip': 3, 'total': 5}, 'correo': {'equipo': 1, 'ip': 1, 'total': 1}}
+
+
+@override_settings(INTERNAL_API_KEY='clave-interna', LIMITES_USO=LIMITES)
+class LimitesDeUsoTests(ApiTestCase):
+    def setUp(self):
+        self.iniciar_sesion('externo@datatest.com')
+
+    def usar(self, equipo='equipo-1', ip='1.1.1.1', servicio='ia', clave='clave-interna'):
+        return self.client.post(
+            f'/api/uso/{servicio}/', {'equipo': equipo, 'ip': ip}, format='json', headers={'X-Clave-Interna': clave}
+        )
+
+    def test_limite_por_equipo_aunque_cambie_de_cuenta_y_de_ip(self):
+        self.assertEqual(self.usar().data, {'restantes': 1})
+        self.assertEqual(self.usar().data, {'restantes': 0})
+        self.iniciar_sesion('admin@datatest.com')
+        self.assertEqual(self.usar(ip='2.2.2.2').status_code, 429)
+
+    def test_limite_por_ip_aunque_cambie_de_equipo(self):
+        estados = [self.usar(equipo=f'equipo-{n}').status_code for n in range(4)]
+        self.assertEqual(estados, [200, 200, 200, 429])
+
+    def test_limite_total(self):
+        estados = [self.usar(equipo=f'equipo-{n}', ip=f'1.1.1.{n}').status_code for n in range(6)]
+        self.assertEqual(estados, [200] * 5 + [429])
+
+    def test_un_intento_rechazado_no_gasta_la_cuota_de_los_demas(self):
+        for _ in range(10):
+            self.usar()
+        self.assertEqual(UsoServicioModel.objects.get(clave='total').cantidad, 2)
+
+    def test_sin_equipo_se_cuenta_por_ip(self):
+        self.assertEqual([self.usar(equipo='').status_code for _ in range(3)], [200, 200, 429])
+
+    def test_cada_servicio_y_cada_dia_se_cuentan_aparte(self):
+        self.usar()
+        self.usar()
+        self.assertEqual(self.usar(servicio='correo').status_code, 200)
+        UsoServicioModel.objects.update(fecha='2020-01-01')
+        self.assertEqual(self.usar().status_code, 200)
+        self.assertFalse(UsoServicioModel.objects.filter(fecha='2020-01-01').exists())
+
+    def test_no_guarda_la_ip_ni_el_equipo(self):
+        self.usar()
+        claves = ' '.join(UsoServicioModel.objects.values_list('clave', flat=True))
+        self.assertNotIn('1.1.1.1', claves)
+        self.assertNotIn('equipo-1', claves)
+
+    def test_exige_la_clave_interna_y_una_sesion(self):
+        self.assertEqual(self.usar(clave='otra').status_code, 403)
+        with override_settings(INTERNAL_API_KEY=''):
+            self.assertEqual(self.usar(clave='').status_code, 403)
+        self.client.credentials()
+        self.assertEqual(self.usar().status_code, 401)
+        self.assertFalse(UsoServicioModel.objects.exists())
