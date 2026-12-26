@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
-import { LogOut, Box, Building2, ClipboardList, Cpu } from 'lucide-react';
+import { LogOut, Box, Building2, ClipboardList, Cpu, DatabaseBackup } from 'lucide-react';
 
 export default function Navbar() {
   const router = useRouter();
@@ -72,6 +72,16 @@ export default function Navbar() {
               <Cpu size={16} /> IA & Auditoría
             </span>
           </Link>
+          {user.esPrincipal && (
+            <Link
+              href="/copias"
+              className={`nav-link ${router.pathname === '/copias' ? 'active' : ''}`}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                <DatabaseBackup size={16} /> Copias
+              </span>
+            </Link>
+          )}
         </div>
 
         <div className="user-profile">

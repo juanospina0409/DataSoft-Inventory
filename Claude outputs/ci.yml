@@ -1,0 +1,205 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Lunes 6:17 en Bogotá. Las dependencias de Python no están fijadas: esta
+    # ejecución avisa si una versión nueva rompe algo, aunque no haya commits.
+    - cron: '17 11 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un push nuevo cancela la ejecución anterior del mismo PR (nunca en main)
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  python-estilo:
+    name: Python · estilo
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUFF: ruff==0.17.8 # fijado para que una regla nueva no rompa el CI
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: pipx run "$RUFF" check --output-format=github .
+      - run: pipx run "$RUFF" format --check .
+
+  django:
+    name: Django · migraciones y pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      # Base de datos temporal: el CI nunca se conecta a Neon
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SECRET_KEY: solo-para-el-ci-no-es-una-clave-real-0123456789
+      DB_NAME: ci
+      DB_USER: ci
+      DB_PASSWORD: ci
+      DB_HOST: localhost
+    defaults:
+      run:
+        working-directory: backend-django
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Leer la versión de Python del Dockerfile
+        id: version
+        run: echo "python=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.version.outputs.python }}
+      - name: Instalar dependencias
+        run: pip install -e ../domain-package -r requirements.in
+      - run: pip list
+      - run: python manage.py check
+      - name: Comprobar que no falten migraciones
+        run: python manage.py makemigrations --check --dry-run
+      - name: Migrar y crear usuarios como en producción
+        run: python init_db.py
+      - run: python manage.py test
+
+  fastapi:
+    name: FastAPI · pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: microservice-fastapi
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Leer la versión de Python del Dockerfile
+        id: version
+        run: echo "python=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.version.outputs.python }}
+      - name: Instalar dependencias
+        run: pip install -e ../domain-package -r requirements.in pytest httpx
+      - run: pip list
+      - run: python -m pytest
+
+  frontend:
+    name: Next.js · lint, formato y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_FASTAPI_URL: http://localhost:8001
+    defaults:
+      run:
+        working-directory: frontend-nextjs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Leer la versión de Node del Dockerfile
+        id: version
+        run: echo "node=$(sed -nE 's/^FROM node:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.version.outputs.node }}
+          cache: npm
+          cache-dependency-path: frontend-nextjs/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx prettier --check "src/**/*.{js,jsx}"
+      - run: npm run build
+
+  docker:
+    name: Docker · ${{ matrix.servicio }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Los dos backends se prueban con la misma memoria que tienen en Render
+          - servicio: backend-django
+            contexto: .
+            memoria: 512m
+            url: http://localhost:8000/api/health/
+          - servicio: microservice-fastapi
+            contexto: .
+            memoria: 512m
+            url: http://localhost:8001/health
+          - servicio: frontend-nextjs
+            contexto: frontend-nextjs
+            memoria: 4g
+            url: http://localhost:3000/login
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Construir la imagen
+        run: docker build --tag app --file "${{ matrix.servicio }}/Dockerfile" "${{ matrix.contexto }}"
+      - name: Comprobar que arranca y responde
+        env:
+          URL: ${{ matrix.url }}
+        run: |
+          docker run --detach --name app --network host --memory "${{ matrix.memoria }}" \
+            --env DJANGO_SECRET_KEY=solo-para-el-ci-no-es-una-clave-real-0123456789 \
+            --env DB_NAME=ci --env DB_USER=ci --env DB_PASSWORD=ci --env DB_HOST=localhost \
+            app
+          for _ in $(seq 60); do
+            if curl --fail --silent --max-time 10 --output /dev/null "$URL"; then
+              echo "Responde en $URL"
+              exit 0
+            fi
+            [ "$(docker inspect --format '{{.State.Running}}' app)" = true ] || break
+            sleep 2
+          done
+          echo "::error::La imagen no arrancó"
+          docker logs app
+          exit 1
+
+  ci:
+    # Único check que hay que marcar como obligatorio en GitHub
+    name: CI completo
+    if: always()
+    needs: [python-estilo, django, fastapi, frontend, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fallar si algún trabajo no terminó bien
+        env:
+          FALLO: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: test "$FALLO" = false

@@ -20,3 +20,10 @@ class PermisoInventario(BasePermission):
 
     def has_object_permission(self, request, view, obj):
         return request.method in SAFE_METHODS or puede_gestionar(request.user, obj)
+
+
+class EsCuentaPrincipal(BasePermission):
+    message = 'Solo la cuenta principal puede hacer esto.'
+
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.is_admin

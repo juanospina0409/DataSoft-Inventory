@@ -1,4 +1,5 @@
 import os
+from datetime import date
 from importlib import import_module
 from unittest.mock import patch
 
@@ -8,7 +9,8 @@ from init_db import setup_users
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import EmpresaModel, ProductoModel, UsoServicioModel, UsuarioModel
+from .copias import crear_copia
+from .models import CopiaSeguridadModel, EmpresaModel, ProductoModel, UsoServicioModel, UsuarioModel
 
 CLAVES = {'admin@datatest.com': 'clave-admin-de-prueba', 'externo@datatest.com': 'password123'}
 EMPRESA = {'nit': '900-1', 'nombre': 'Datasoft', 'direccion': 'Calle 1', 'telefono': '555-5555'}
@@ -370,3 +372,88 @@ class DatosPropiosTests(ApiTestCase):
         self.crear(self.ana)
         self.ana.delete()
         self.assertIsNone(EmpresaModel.objects.get(nit='900-1').creado_por)
+
+
+class CopiasDeSeguridadTests(ApiTestCase):
+    def setUp(self):
+        self.ana = UsuarioModel.objects.create_user('ana@datatest.com', 'x', rol='Administrador')
+        self.empresa = EmpresaModel.objects.create(**EMPRESA, creado_por=self.ana)
+        self.producto = ProductoModel.objects.create(
+            codigo='P-1', nombre='Portátil', precios={'USD': 350.5}, cantidad=5, empresa=self.empresa
+        )
+
+    def diaria(self):
+        return self.client.post('/api/copias/diaria/')
+
+    def restaurar(self, copia=None):
+        copia = copia or CopiaSeguridadModel.objects.get(tipo='diaria')
+        self.client.force_authenticate(UsuarioModel.objects.get(correo='admin@datatest.com'))
+        respuesta = self.client.post(f'/api/copias/{copia.pk}/restaurar/')
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        return respuesta.data['omitidos']
+
+    def test_una_sola_copia_por_dia_y_sin_exponer_datos(self):
+        primera = self.diaria()
+        self.assertEqual((primera.status_code, primera.data), (201, {'estado': 'creada'}))
+        self.assertEqual(self.diaria().data, {'estado': 'ya existía'})
+        self.assertEqual(CopiaSeguridadModel.objects.count(), 1)
+
+    def test_recupera_un_borrado_total(self):
+        self.diaria()
+        EmpresaModel.objects.all().delete()
+        self.assertEqual(self.restaurar(), [])
+        producto = ProductoModel.objects.get()
+        self.assertEqual(
+            (producto.pk, producto.codigo, producto.precios, producto.cantidad, producto.empresa.nombre),
+            (self.producto.pk, 'P-1', {'USD': 350.5}, 5, EMPRESA['nombre']),
+        )
+        self.assertEqual(producto.empresa.creado_por, self.ana)
+
+    def test_deshace_cambios_y_conserva_lo_creado_despues(self):
+        self.diaria()
+        ProductoModel.objects.update(cantidad=0, codigo='CAMBIADO')
+        ProductoModel.objects.create(codigo='NUEVO', nombre='Nuevo', empresa=self.empresa)
+        self.restaurar()
+        self.assertEqual(set(ProductoModel.objects.values_list('codigo', 'cantidad')), {('P-1', 5), ('NUEVO', 0)})
+
+    def test_se_puede_deshacer_una_restauracion(self):
+        self.diaria()
+        EmpresaModel.objects.update(nombre='Cambio posterior')
+        self.restaurar()
+        self.restaurar(CopiaSeguridadModel.objects.filter(tipo='previa').earliest('creada'))
+        self.assertEqual(EmpresaModel.objects.get().nombre, 'Cambio posterior')
+
+    def test_omite_un_codigo_que_ya_usa_otro_producto(self):
+        self.diaria()
+        self.producto.delete()
+        ProductoModel.objects.create(codigo='P-1', nombre='Otro', empresa=self.empresa)
+        self.assertEqual(self.restaurar(), ['P-1'])
+        self.assertEqual(ProductoModel.objects.get().nombre, 'Otro')
+
+    def test_restaura_aunque_ya_no_exista_quien_lo_creo(self):
+        self.diaria()
+        EmpresaModel.objects.all().delete()
+        self.ana.delete()
+        self.restaurar()
+        self.assertIsNone(EmpresaModel.objects.get().creado_por)
+
+    def test_conserva_14_diarias_y_no_guarda_copias_vacias(self):
+        for dia in range(1, 21):
+            with patch('inventario.copias.timezone.localdate', return_value=date(2026, 1, dia)):
+                crear_copia('diaria')
+        fechas = CopiaSeguridadModel.objects.values_list('fecha', flat=True)
+        self.assertEqual((len(fechas), min(fechas)), (14, date(2026, 1, 7)))
+
+        EmpresaModel.objects.all().delete()
+        self.assertEqual(self.diaria().data, {'estado': 'inventario vacío'})
+        self.assertEqual(CopiaSeguridadModel.objects.count(), 14)
+
+    def test_solo_la_cuenta_principal_ve_y_restaura(self):
+        self.diaria()
+        url = f'/api/copias/{CopiaSeguridadModel.objects.get().pk}/restaurar/'
+        self.assertEqual((self.client.get('/api/copias/').status_code, self.client.post(url).status_code), (401, 401))
+        self.client.force_authenticate(self.ana)
+        self.assertEqual((self.client.get('/api/copias/').status_code, self.client.post(url).status_code), (403, 403))
+        self.client.force_authenticate(UsuarioModel.objects.get(correo='admin@datatest.com'))
+        [copia] = self.client.get('/api/copias/').data
+        self.assertEqual((copia['tipo'], copia['total_empresas'], copia['total_productos']), ('Diaria', 1, 1))
