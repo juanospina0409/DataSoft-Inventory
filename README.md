@@ -55,7 +55,7 @@ datasoft-inventory/
 |---|---|
 | **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa`, `Producto`, `Usuario`) y sus reglas de validación, usando **Pydantic**. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
 | **`backend-django/`** | API REST desarrollada con **Django 6 + Django REST Framework**. Gestiona autenticación con tokens, CRUD de empresas y productos, y persistencia en **PostgreSQL**. Consume `domain-package` a través del `sys.path`. |
-| **`microservice-fastapi/`** | Microservicio independiente con **FastAPI**. Proporciona: generación de **reportes PDF** (ReportLab), envío de **emails con adjuntos** (Brevo REST API), sugerencias con **IA Generativa** (Gemini API), y un **libro de auditoría criptográfico** (Blockchain simplificada con SHA-256). |
+| **`microservice-fastapi/`** | Microservicio independiente con **FastAPI**. Proporciona: generación de **reportes PDF** (ReportLab), envío de **emails con adjuntos** (Brevo REST API), sugerencias con **IA Generativa** (Gemini API), y la **verificación del libro de auditoría criptográfico** (Blockchain simplificada con SHA-256). |
 | **`frontend-nextjs/`** | Interfaz de usuario con **Next.js 14 + React 18**. Incluye páginas para login, gestión de empresas, productos, vista de inventario con descarga/envío de PDF, y un copiloto de IA. Usa **Lucide React** para iconografía. |
 
 ---
@@ -126,7 +126,7 @@ pip-compile requirements.in
 
 ```bash
 cd microservice-fastapi
-pip install -r requirements.in
+pip install -e ../domain-package -r requirements.in
 cd ..
 ```
 
@@ -171,6 +171,8 @@ Cuando el proyecto se encuentra desplegado en producción, las variables se conf
   * `INTERNAL_API_KEY`: La misma clave en los dos servicios.
   * `LIMITE_IA_EQUIPO`, `LIMITE_IA_IP`, `LIMITE_IA_TOTAL`, `LIMITE_CORREO_EQUIPO`, `LIMITE_CORREO_IP` y `LIMITE_CORREO_TOTAL` (opcionales, en Django): cambian los límites diarios.
   * `ADMIN_PASSWORD`: Contraseña inicial del administrador (solo en el backend Django).
+  * `CORS_ORIGENES` (opcional, en los dos servicios): direcciones del frontend, separadas por comas. Necesaria si cambia el dominio.
+  * `DIAS_SESION` (opcional, en Django): duración de la sesión.
 
 * **En Vercel** (Frontend Next.js):
   * `NEXT_PUBLIC_API_URL`: URL de la API del backend en Render (ej. `https://...onrender.com`).
@@ -202,7 +204,7 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
 - **Pruebas de FastAPI** (Brevo y Gemini se simulan: no envían correos ni consumen cuota):
   ```bash
   cd microservice-fastapi
-  pip install pytest httpx
+  pip install -e ../domain-package pytest httpx
   python3 -m pytest
   ```
   Cubren generación de PDF, envío de correo, sugerencia de IA y libro de auditoría.
@@ -266,6 +268,7 @@ npm run dev
 | `GET/POST` | `/api/productos/` | Listar / Crear productos |
 | `GET/PUT/DELETE` | `/api/productos/{id}/` | Detalle / Editar / Eliminar producto |
 | `POST` | `/api/copias/diaria/` | Crear la copia de hoy, si no existe |
+| `GET` | `/api/auditoria/` | Cadena de auditoría completa |
 | `GET` | `/api/copias/` | Listar copias (cuenta principal) |
 | `POST` | `/api/copias/{id}/restaurar/` | Restaurar una copia (cuenta principal) |
 
@@ -286,15 +289,14 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 | `POST` | `/api/micro/pdf/generate` | Generar reporte PDF del inventario |
 | `POST` | `/api/micro/email/send-pdf` | Enviar reporte PDF por correo electrónico |
 | `POST` | `/api/micro/ai/suggest` | Sugerencia de descripción con IA (Gemini) |
-| `POST` | `/api/micro/blockchain/add` | Registrar transacción en cadena de auditoría |
-| `GET` | `/api/micro/blockchain/ledger` | Consultar libro de auditoría completo |
+| `GET` | `/api/micro/blockchain/ledger` | Verificar la cadena de auditoría y ver los últimos 50 bloques |
 
 ---
 
 ## Funcionalidades Principales
 
 - **CRUD de Empresas y Productos** con control de acceso por roles.
-- **Autenticación con tokens** y contraseñas encriptadas.
+- **Autenticación con tokens** que vencen a los 7 días, contraseñas encriptadas y límite de intentos por IP.
 - **Copias de seguridad diarias** de empresas y productos. Se conservan las últimas 14, y la cuenta principal las restaura desde la página **Copias**.
 - **Roles de usuario**, disponibles en el registro público:
   - `Externo`: solo lectura.
@@ -303,7 +305,7 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.
 - **Copiloto de IA** que sugiere descripciones de productos usando Google Gemini.
-- **Libro de auditoría criptográfico (Blockchain)** con integridad verificable en tiempo real.
+- **Libro de auditoría criptográfico (Blockchain)**: Django registra cada cambio en la base de datos y FastAPI verifica la cadena.
 - **Capa de dominio independiente** gestionada con Poetry, siguiendo Clean Architecture.
 - **PostgreSQL con pgvector** preparado para búsquedas semánticas con embeddings.
 

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import main
 import pytest
 import seguridad
+from domain.auditoria import calcular_hash
 from fastapi.testclient import TestClient
 from main import _format_precios, _format_rich_text, app
 
@@ -11,16 +12,27 @@ client = TestClient(app, headers={'Authorization': 'Token sesion-valida', 'X-Equ
 anonimo = TestClient(app)
 
 
+def crear_cadena(largo):
+    bloques, anterior = [], '0'
+    for n in range(largo):
+        datos = {'index': n, 'timestamp': 1.5 + n, 'action': f'ACCION_{n}', 'details': 'ñ', 'previous_hash': anterior}
+        anterior = calcular_hash(**datos)
+        bloques.append({**datos, 'hash': anterior})
+    return bloques
+
+
 @pytest.fixture(autouse=True)
 def django(monkeypatch):
     """Simula a Django: acepta una sola sesión y guarda los usos que se le consultan."""
-    estado = SimpleNamespace(usos=[], respuesta_uso=(200, {'restantes': 3}))
+    estado = SimpleNamespace(usos=[], respuesta_uso=(200, {'restantes': 3}), bloques=crear_cadena(3))
 
     def request_falso(metodo, url, headers, **opciones):
         if headers['Authorization'] != 'Token sesion-valida':
             return SimpleNamespace(status_code=401)
         if url.endswith('/api/auth/me/'):
             return SimpleNamespace(status_code=200)
+        if url.endswith('/api/auditoria/'):
+            return SimpleNamespace(status_code=200, json=lambda: estado.bloques)
         estado.usos.append((url.split('/api/')[1], headers['X-Clave-Interna'], opciones['json']))
         codigo, datos = estado.respuesta_uso
         return SimpleNamespace(status_code=codigo, json=lambda: datos)
@@ -36,15 +48,6 @@ def test_health_check():
     data = response.json()
     assert 'status' in data
     assert data['status'] == 'healthy'
-
-
-def test_get_ledger():
-    response = client.get('/api/micro/blockchain/ledger')
-    assert response.status_code == 200
-    data = response.json()
-    assert 'length' in data
-    assert 'chain' in data
-    assert data['is_valid'] is True
 
 
 def test_format_rich_text_escapes_xml_and_converts_markdown():
@@ -93,27 +96,20 @@ def test_generate_pdf_empty_list():
     assert response.content.startswith(b'%PDF-')
 
 
-@pytest.fixture
-def cadena(monkeypatch):
-    """Cadena de auditoría nueva, para no compartir bloques entre pruebas."""
-    monkeypatch.setattr(main, 'blockchain', [])
-    main.init_blockchain()
-    return main.blockchain
-
-
-def test_blockchain_enlaza_los_bloques(cadena):
-    for accion in ('CREAR_EMPRESA', 'CREAR_PRODUCTO'):
-        response = client.post('/api/micro/blockchain/add', json={'action': accion, 'details': 'detalle'})
-        assert response.status_code == 200
+def test_verifica_la_cadena_que_escribe_django(django):
     data = client.get('/api/micro/blockchain/ledger').json()
-    assert data['is_valid'] is True
-    assert [b['action'] for b in data['chain']] == ['GENESIS', 'CREAR_EMPRESA', 'CREAR_PRODUCTO']
-    assert data['chain'][2]['previous_hash'] == data['chain'][1]['hash']
+    assert (data['is_valid'], data['length'], data['chain']) == (True, 3, django.bloques)
+
+    django.bloques[1]['details'] = 'alterado'
+    assert client.get('/api/micro/blockchain/ledger').json()['is_valid'] is False
 
 
-def test_blockchain_detecta_un_bloque_alterado(cadena):
-    client.post('/api/micro/blockchain/add', json={'action': 'CREAR_EMPRESA', 'details': 'original'})
-    cadena[1].details = 'alterado'
+def test_muestra_los_bloques_recientes_pero_verifica_todos(django):
+    django.bloques = crear_cadena(60)
+    data = client.get('/api/micro/blockchain/ledger').json()
+    assert (len(data['chain']), data['chain'][-1]['index'], data['length'], data['is_valid']) == (50, 59, 60, True)
+
+    django.bloques[2]['details'] = 'alterado'  # Fuera de los 50 visibles
     assert client.get('/api/micro/blockchain/ledger').json()['is_valid'] is False
 
 
@@ -158,17 +154,15 @@ RUTAS_PROTEGIDAS = [
     ('POST', '/api/micro/pdf/generate', []),
     ('POST', '/api/micro/email/send-pdf', {'email': 'a@example.com', 'productos': []}),
     ('POST', '/api/micro/ai/suggest', {'nombre': 'Portátil', 'caracteristicas': '16GB'}),
-    ('POST', '/api/micro/blockchain/add', {'action': 'FALSO', 'details': 'detalle'}),
     ('GET', '/api/micro/blockchain/ledger', None),
 ]
 
 
 @pytest.mark.parametrize('metodo, ruta, datos', RUTAS_PROTEGIDAS)
-def test_exige_una_sesion_valida(metodo, ruta, datos, django, cadena):
+def test_exige_una_sesion_valida(metodo, ruta, datos, django):
     assert anonimo.request(metodo, ruta, json=datos).status_code == 401
     assert anonimo.request(metodo, ruta, json=datos, headers={'Authorization': 'Token falso'}).status_code == 401
     assert django.usos == []
-    assert len(cadena) == 1
 
 
 def test_solo_health_y_raiz_son_publicas():
@@ -208,3 +202,17 @@ def test_si_django_no_responde_no_deja_pasar(monkeypatch):
 
     monkeypatch.setattr(seguridad.requests, 'request', sin_conexion)
     assert client.get('/api/micro/blockchain/ledger').status_code == 503
+
+
+@pytest.mark.parametrize(
+    'origen, permitido',
+    [
+        ('https://datasoft-inventory.vercel.app', True),
+        ('https://datasoft-inventory-git-una-rama-dev-rok.vercel.app', True),
+        ('https://otro.com', False),
+        ('https://datasoft-inventory-x-dev-rok.vercel.app.otro.com', False),
+    ],
+)
+def test_cors_solo_acepta_el_frontend(origen, permitido):
+    response = anonimo.get('/health', headers={'Origin': origen})
+    assert (response.headers.get('access-control-allow-origin') == origen) is permitido

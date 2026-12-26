@@ -103,12 +103,22 @@ DATABASES = {
     }
 }
 
+# Aquí se cuentan los intentos de login y registro. En la base de datos, y no en memoria,
+# para que no se borren cuando Render suspende el servicio. init_db.py crea la tabla
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'cache_limites',
+    }
+}
+
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+        'OPTIONS': {'user_attributes': ['correo']},
     },
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
@@ -125,7 +135,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'es'
 
 TIME_ZONE = 'UTC'
 
@@ -144,9 +154,12 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 AUTH_USER_MODEL = 'inventario.UsuarioModel'
 
 # Configuración de CORS para permitir solicitudes del frontend
-CORS_ALLOW_ALL_ORIGINS = True
-# Permitir credenciales y headers requeridos por DRF Token Auth
-CORS_ALLOW_CREDENTIALS = True
+# (las vistas previas de Vercel de este proyecto también cuentan)
+CORS_ALLOWED_ORIGINS = env.list(
+    'CORS_ORIGENES',
+    default=['https://datasoft-inventory.vercel.app', 'http://localhost:3000', 'http://127.0.0.1:3000'],
+)
+CORS_ALLOWED_ORIGIN_REGEXES = [r'^https://datasoft-inventory-[a-z0-9-]+-dev-rok\.vercel\.app$']
 
 # Necesario en Django 4+ para peticiones POST/PUT desde dominios externos (Render/Vercel/Localhost)
 CSRF_TRUSTED_ORIGINS = [
@@ -159,9 +172,18 @@ CSRF_TRUSTED_ORIGINS = [
 # Configuración de Django Rest Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
+        'inventario.autenticacion.TokenConVencimiento',
     ],
+    # Intentos permitidos por IP
+    'DEFAULT_THROTTLE_RATES': {
+        'login_minuto': '10/min',
+        'login_dia': '100/day',
+        'registro_dia': '10/day',
+    },
 }
+
+# Días que dura una sesión desde el último inicio
+DIAS_SESION = env.int('DIAS_SESION', default=7)
 
 # URL del Microservicio FastAPI para consumo interno
 FASTAPI_SERVICE_URL = env('FASTAPI_SERVICE_URL', default='https://microservice-fastapi.onrender.com')

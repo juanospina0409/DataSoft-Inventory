@@ -62,7 +62,7 @@ class UsuarioManager(BaseUserManager):
             raise ValueError('El usuario debe tener un correo electrónico')
 
         user = self.model(
-            correo=self.normalize_email(correo),
+            correo=self.normalize_email(correo).lower(),
             rol=rol,
         )
         user.set_password(password)  # Encripta automáticamente la contraseña
@@ -160,3 +160,24 @@ class CopiaSeguridadModel(models.Model):
 
     def __str__(self):
         return f'{self.get_tipo_display()} {self.fecha}'
+
+
+# ==========================================
+# 6. CADENA DE AUDITORÍA
+# ==========================================
+class BloqueAuditoriaModel(models.Model):
+    """Cada bloque incluye el hash del anterior: alterar uno invalida la cadena."""
+
+    index = models.PositiveIntegerField(primary_key=True)
+    timestamp = models.FloatField()
+    action = models.CharField(max_length=50)
+    details = models.TextField()
+    previous_hash = models.CharField(max_length=64)
+    hash = models.CharField(max_length=64)
+
+    class Meta:
+        db_table = 'bloques_auditoria'
+        ordering = ['index']
+
+    def __str__(self):
+        return f'#{self.index} {self.action}'

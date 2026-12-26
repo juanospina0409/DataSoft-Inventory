@@ -138,18 +138,58 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Los dos backends se prueban con la misma memoria que tienen en Render
           - servicio: backend-django
             contexto: .
+            memoria: 512m
+            url: http://localhost:8000/api/health/
           - servicio: microservice-fastapi
             contexto: .
+            memoria: 512m
+            url: http://localhost:8001/health
           - servicio: frontend-nextjs
             contexto: frontend-nextjs
+            memoria: 4g
+            url: http://localhost:3000/login
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Construir la imagen
-        run: docker build --file "${{ matrix.servicio }}/Dockerfile" "${{ matrix.contexto }}"
+        run: docker build --tag app --file "${{ matrix.servicio }}/Dockerfile" "${{ matrix.contexto }}"
+      - name: Comprobar que arranca y responde
+        env:
+          URL: ${{ matrix.url }}
+        run: |
+          docker run --detach --name app --network host --memory "${{ matrix.memoria }}" \
+            --env DJANGO_SECRET_KEY=solo-para-el-ci-no-es-una-clave-real-0123456789 \
+            --env DB_NAME=ci --env DB_USER=ci --env DB_PASSWORD=ci --env DB_HOST=localhost \
+            app
+          for _ in $(seq 60); do
+            if curl --fail --silent --max-time 10 --output /dev/null "$URL"; then
+              echo "Responde en $URL"
+              exit 0
+            fi
+            [ "$(docker inspect --format '{{.State.Running}}' app)" = true ] || break
+            sleep 2
+          done
+          echo "::error::La imagen no arrancó"
+          docker logs app
+          exit 1
 
   ci:
     # Único check que hay que marcar como obligatorio en GitHub

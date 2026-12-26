@@ -210,16 +210,6 @@ export default function Productos() {
       if (res.ok) {
         setIsModalOpen(false);
         fetchData();
-
-        // Registrar en Blockchain
-        try {
-          await llamarMicroservicio('/api/micro/blockchain/add', {
-            action: modalMode === 'create' ? 'CREAR_PRODUCTO' : 'EDITAR_PRODUCTO',
-            details: `Producto Código ${formData.codigo}, Nombre '${formData.nombre}', Empresa NIT ${formData.empresa}`,
-          });
-        } catch (bcErr) {
-          console.error(bcErr);
-        }
       } else {
         const data = await res.json();
         setFormError(
@@ -235,10 +225,13 @@ export default function Productos() {
     if (!confirm(`¿Está seguro de que desea eliminar el producto ${nombre} (${codigo})?`)) {
       return;
     }
-    await performDelete(id, codigo, nombre);
+    if (await performDelete(id)) {
+      setSelectedIds((prev) => prev.filter((i) => i !== id));
+      fetchData();
+    }
   };
 
-  const performDelete = async (id, codigo, nombre) => {
+  const performDelete = async (id) => {
     const token = localStorage.getItem('token');
     try {
       const res = await fetch(`${DJANGO_URL}/api/productos/${id}/`, {
@@ -247,15 +240,6 @@ export default function Productos() {
       });
 
       if (res.ok) {
-        // Registrar en Blockchain
-        try {
-          await llamarMicroservicio('/api/micro/blockchain/add', {
-            action: 'ELIMINAR_PRODUCTO',
-            details: `Producto Código ${codigo}, Nombre '${nombre}'`,
-          });
-        } catch (bcErr) {
-          console.error(bcErr);
-        }
         return true;
       }
       return false;
@@ -284,7 +268,7 @@ export default function Productos() {
 
     let deletedCount = 0;
     for (const prod of productsToDelete) {
-      const success = await performDelete(prod.id, prod.codigo, prod.nombre);
+      const success = await performDelete(prod.id);
       if (success) deletedCount++;
     }
 

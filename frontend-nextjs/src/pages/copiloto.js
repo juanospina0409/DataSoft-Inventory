@@ -237,9 +237,9 @@ export default function Copiloto() {
                 marginBottom: '1.5rem',
               }}
             >
-              Cada acción de creación, edición o eliminación en la base de datos Django de Empresas
-              o Productos registra una transacción inmutable en el microservicio FastAPI. Los
-              bloques están enlazados criptográficamente mediante hashes SHA-256.
+              Cada creación, edición o eliminación de empresas y productos queda registrada en la
+              base de datos. Los bloques están enlazados con hashes SHA-256, y FastAPI verifica la
+              cadena completa cada vez que se abre esta página.
             </p>
 
             <div
@@ -331,7 +331,10 @@ export default function Copiloto() {
                           Bloque #{block.index}: {block.action}
                         </span>
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          {new Date(block.timestamp * 1000).toLocaleTimeString()}
+                          {new Date(block.timestamp * 1000).toLocaleString('es-CO', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          })}
                         </span>
                       </div>
                       <div style={{ marginBottom: '0.5rem' }}>

@@ -10,6 +10,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from .auditoria import registrar
 from .models import CopiaSeguridadModel, EmpresaModel, ProductoModel, UsuarioModel
 from .permisos import EsCuentaPrincipal
 
@@ -77,6 +78,8 @@ def restaurar(copia):
                 omitidos.append(datos['codigo'])
                 continue
             ProductoModel.objects.update_or_create(pk=pk, defaults=datos)
+
+        registrar('RESTAURAR_COPIA', f'Copia de seguridad del {copia.fecha:%d/%m/%Y}')
     return omitidos
 
 
