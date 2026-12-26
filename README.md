@@ -209,7 +209,7 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
 
 ### Integración continua (CI)
 
-GitHub Actions ejecuta [`ci.yml`](.github/workflows/ci.yml) en cada PR, en cada push a `main` y todos los lunes. Comprueba el estilo, las migraciones, las pruebas, el build del frontend y las tres imágenes Docker.
+GitHub Actions ejecuta [`ci.yml`](.github/workflows/ci.yml) en cada PR, en cada push a `main` y todos los lunes. Comprueba el estilo, las migraciones, las pruebas, el build del frontend, y que las tres imágenes Docker se construyan y arranquen.
 
 ---
 
@@ -265,6 +265,9 @@ npm run dev
 | `GET/PUT/DELETE` | `/api/empresas/{nit}/` | Detalle / Editar / Eliminar empresa |
 | `GET/POST` | `/api/productos/` | Listar / Crear productos |
 | `GET/PUT/DELETE` | `/api/productos/{id}/` | Detalle / Editar / Eliminar producto |
+| `POST` | `/api/copias/diaria/` | Crear la copia de hoy, si no existe |
+| `GET` | `/api/copias/` | Listar copias (cuenta principal) |
+| `POST` | `/api/copias/{id}/restaurar/` | Restaurar una copia (cuenta principal) |
 
 ### Microservicio FastAPI (`http://127.0.0.1:8001`)
 
@@ -292,6 +295,7 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 
 - **CRUD de Empresas y Productos** con control de acceso por roles.
 - **Autenticación con tokens** y contraseñas encriptadas.
+- **Copias de seguridad diarias** de empresas y productos. Se conservan las últimas 14, y la cuenta principal las restaura desde la página **Copias**.
 - **Roles de usuario**, disponibles en el registro público:
   - `Externo`: solo lectura.
   - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti".
