@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Navbar from './Navbar';
+import { haySesion } from '../lib/sesion';
 
 export default function Layout({ children }) {
   const router = useRouter();
@@ -8,10 +9,9 @@ export default function Layout({ children }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
     const isPublicPage = ['/login', '/register'].includes(router.pathname);
 
-    const hasToken = Boolean(token);
+    const hasToken = haySesion();
 
     // Evitamos ejecutar setState de forma síncrona envolviendo el bloque en una microtarea
     queueMicrotask(() => {

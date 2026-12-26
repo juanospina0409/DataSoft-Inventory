@@ -1,5 +1,4 @@
 import base64
-import hashlib
 import inspect
 import io
 import os
@@ -10,12 +9,13 @@ from typing import Dict, List
 from xml.sax.saxutils import escape
 
 import requests
+from domain.auditoria import Bloque, cadena_es_valida
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from seguridad import Sesion, consumir_uso
+from seguridad import Sesion, consumir_uso, obtener_auditoria
 
 # Cargar variables de entorno del archivo .env que está en la raíz
 # Buscamos la raíz subiendo un nivel desde el directorio del microservicio
@@ -35,14 +35,21 @@ else:
 
 app = FastAPI(title='Microservicio de Reportes e Integración', version='1.0.0')
 
-# Habilitar CORS para conectar con el frontend Next.js y Django
+# Solo el frontend puede llamar a este servicio desde un navegador
+# (las vistas previas de Vercel de este proyecto también cuentan)
+CORS_ORIGENES = os.getenv(
+    'CORS_ORIGENES', 'https://datasoft-inventory.vercel.app,http://localhost:3000,http://127.0.0.1:3000'
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['*'],  # En desarrollo permitir todos
-    allow_credentials=True,
-    allow_methods=['*'],
-    allow_headers=['*'],
+    allow_origins=CORS_ORIGENES.split(','),
+    allow_origin_regex=r'https://datasoft-inventory-[a-z0-9-]+-dev-rok\.vercel\.app',
+    allow_methods=['GET', 'POST'],
+    allow_headers=['Authorization', 'Content-Type', 'X-Equipo'],
 )
+
+# La página muestra los más recientes; la verificación siempre recorre toda la cadena
+BLOQUES_VISIBLES = 50
 
 
 # ==========================================
@@ -66,20 +73,6 @@ class AISuggestDTO(BaseModel):
     # El tope evita que una sola petición gaste miles de tokens
     nombre: str = Field(max_length=255)
     caracteristicas: str = Field(max_length=5000)
-
-
-class TransactionDTO(BaseModel):
-    action: str
-    details: str
-
-
-class Block(BaseModel):
-    index: int
-    timestamp: float
-    action: str
-    details: str
-    previous_hash: str
-    hash: str
 
 
 # ==========================================
@@ -385,39 +378,6 @@ def build_pdf_buffer(productos: List[ProductoDTO]) -> io.BytesIO:
 
 
 # ==========================================
-# BLOCKCHAIN AUDIT LEDGER LOGIC
-# ==========================================
-blockchain: List[Block] = []
-
-
-def calculate_hash(index: int, timestamp: float, action: str, details: str, previous_hash: str) -> str:
-    value = f'{index}{timestamp}{action}{details}{previous_hash}'
-    return hashlib.sha256(value.encode('utf-8')).hexdigest()
-
-
-def init_blockchain():
-    if not blockchain:
-        genesis_timestamp = time.time()
-        genesis_hash = calculate_hash(
-            0, genesis_timestamp, 'GENESIS', 'Creación de la cadena de auditoría criptográfica', '0'
-        )
-        blockchain.append(
-            Block(
-                index=0,
-                timestamp=genesis_timestamp,
-                action='GENESIS',
-                details='Creación de la cadena de auditoría criptográfica',
-                previous_hash='0',
-                hash=genesis_hash,
-            )
-        )
-
-
-# Inicializar al importar
-init_blockchain()
-
-
-# ==========================================
 # ENDPOINTS API
 # ==========================================
 
@@ -556,44 +516,12 @@ def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
 
 
 # Libro Criptográfico de Auditoría (Blockchain)
-@app.post('/api/micro/blockchain/add')
-def add_transaction_block(dto: TransactionDTO, sesion: Sesion):
-    try:
-        previous_block = blockchain[-1]
-        new_index = previous_block.index + 1
-        current_timestamp = time.time()
-        new_hash = calculate_hash(new_index, current_timestamp, dto.action, dto.details, previous_block.hash)
-        new_block = Block(
-            index=new_index,
-            timestamp=current_timestamp,
-            action=dto.action,
-            details=dto.details,
-            previous_hash=previous_block.hash,
-            hash=new_hash,
-        )
-        blockchain.append(new_block)
-        return new_block
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @app.get('/api/micro/blockchain/ledger')
 def get_blockchain_ledger(sesion: Sesion):
-    # Validar integridad en tiempo real
-    is_valid = True
-    for i in range(1, len(blockchain)):
-        current = blockchain[i]
-        previous = blockchain[i - 1]
-
-        # Calcular hash esperado
-        recalculated_hash = calculate_hash(
-            current.index, current.timestamp, current.action, current.details, current.previous_hash
-        )
-        if current.hash != recalculated_hash:
-            is_valid = False
-            break
-        if current.previous_hash != previous.hash:
-            is_valid = False
-            break
-
-    return {'chain': blockchain, 'is_valid': is_valid, 'length': len(blockchain)}
+    """Verifica la cadena completa que escribe Django y devuelve los bloques más recientes."""
+    cadena = [Bloque(**bloque) for bloque in obtener_auditoria(sesion)]
+    return {
+        'chain': cadena[-BLOQUES_VISIBLES:],
+        'is_valid': cadena_es_valida(cadena),
+        'length': len(cadena),
+    }

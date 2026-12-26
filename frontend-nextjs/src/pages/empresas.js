@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
 import OwnBadge from '../components/OwnBadge';
-import { llamarMicroservicio } from '../lib/microservicio';
 import { Building2, Plus, Edit2, Trash2, X, AlertCircle } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -114,16 +113,6 @@ export default function Empresas() {
       if (res.ok) {
         setIsModalOpen(false);
         fetchEmpresas();
-
-        // Registrar transacción en el Ledger de Auditoría (Blockchain)
-        try {
-          await llamarMicroservicio('/api/micro/blockchain/add', {
-            action: modalMode === 'create' ? 'CREAR_EMPRESA' : 'EDITAR_EMPRESA',
-            details: `Empresa con NIT ${formData.nit} y Nombre '${formData.nombre}'`,
-          });
-        } catch (bcErr) {
-          console.error('Error logging to blockchain ledger:', bcErr);
-        }
       } else {
         // Mostrar errores detallados devueltos por la validación Pydantic del Dominio
         if (data.error && data.detalles) {
@@ -158,16 +147,6 @@ export default function Empresas() {
 
       if (res.ok) {
         fetchEmpresas();
-
-        // Registrar en Blockchain
-        try {
-          await llamarMicroservicio('/api/micro/blockchain/add', {
-            action: 'ELIMINAR_EMPRESA',
-            details: `Empresa con NIT ${nit} y Nombre '${nombre}'`,
-          });
-        } catch (bcErr) {
-          console.error('Error logging deletion to blockchain:', bcErr);
-        }
       } else {
         const data = await res.json().catch(() => ({}));
         alert(data.detail || 'Error al eliminar la empresa. Verifique sus permisos.');

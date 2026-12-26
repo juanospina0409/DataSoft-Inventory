@@ -62,3 +62,10 @@ def consumir_uso(servicio: str, request: Request, sesion: str) -> int:
         print(f'[SEGURIDAD] Django rechazó el uso de {servicio}: {respuesta.status_code}. Revisa INTERNAL_API_KEY.')
         raise HTTPException(status_code=503, detail='Esta función no está disponible en este momento.')
     return respuesta.json()['restantes']
+
+
+def obtener_auditoria(sesion: str) -> list[dict]:
+    respuesta = _consultar_django('GET', '/api/auditoria/', sesion)
+    if respuesta.status_code != 200:
+        raise HTTPException(status_code=503, detail='No se pudo leer el libro de auditoría.')
+    return respuesta.json()

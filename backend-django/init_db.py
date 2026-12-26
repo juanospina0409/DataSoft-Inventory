@@ -41,4 +41,5 @@ def setup_users():
 if __name__ == '__main__':
     # Migrar en este mismo proceso evita cargar Django una vez más
     call_command('migrate', interactive=False)
+    call_command('createcachetable')
     setup_users()

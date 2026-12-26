@@ -38,11 +38,16 @@ export default function Login() {
             correo: data.correo,
             rol: data.rol,
             esPrincipal: data.es_principal,
+            vence: data.vence,
           })
         );
         router.push('/');
       } else {
-        setError(data.error || 'Credenciales incorrectas');
+        setError(
+          res.status === 429
+            ? 'Demasiados intentos. Espera un momento y vuelve a intentarlo.'
+            : data.error || 'Credenciales incorrectas'
+        );
       }
     } catch (err) {
       setError('Error al conectar con el servidor backend', err);

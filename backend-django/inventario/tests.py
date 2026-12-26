@@ -1,16 +1,27 @@
 import os
-from datetime import date
+from datetime import date, timedelta
 from importlib import import_module
 from unittest.mock import patch
 
 from django.apps import apps
+from django.conf import settings
+from django.core.cache import cache
 from django.test import override_settings
+from django.utils import timezone
+from domain.auditoria import Bloque, cadena_es_valida
 from init_db import setup_users
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .copias import crear_copia
-from .models import CopiaSeguridadModel, EmpresaModel, ProductoModel, UsoServicioModel, UsuarioModel
+from .models import (
+    BloqueAuditoriaModel,
+    CopiaSeguridadModel,
+    EmpresaModel,
+    ProductoModel,
+    UsoServicioModel,
+    UsuarioModel,
+)
 
 CLAVES = {'admin@datatest.com': 'clave-admin-de-prueba', 'externo@datatest.com': 'password123'}
 EMPRESA = {'nit': '900-1', 'nombre': 'Datasoft', 'direccion': 'Calle 1', 'telefono': '555-5555'}
@@ -28,6 +39,11 @@ def datos_producto(**cambios):
     }
 
 
+SIN_CACHE = {'default': {'BACKEND': 'django.core.cache.backends.dummy.DummyCache'}}
+CON_CACHE = settings.CACHES
+
+
+@override_settings(CACHES=SIN_CACHE)  # Sin caché no hay límite de intentos por IP
 class ApiTestCase(APITestCase):
     """Parte de los dos usuarios de demostración que crea init_db.py."""
 
@@ -457,3 +473,151 @@ class CopiasDeSeguridadTests(ApiTestCase):
         self.client.force_authenticate(UsuarioModel.objects.get(correo='admin@datatest.com'))
         [copia] = self.client.get('/api/copias/').data
         self.assertEqual((copia['tipo'], copia['total_empresas'], copia['total_productos']), ('Diaria', 1, 1))
+
+
+class SesionTests(ApiTestCase):
+    def envejecer(self, dias):
+        Token.objects.update(created=timezone.now() - timedelta(days=dias))
+
+    def test_la_sesion_vence_y_se_renueva_al_entrar(self):
+        primero = self.iniciar_sesion('externo@datatest.com')['token']
+        self.envejecer(6)
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 200)
+        self.assertEqual(self.iniciar_sesion('externo@datatest.com')['token'], primero)
+        self.assertGreater(Token.objects.get().created, timezone.now() - timedelta(minutes=1))
+
+        self.envejecer(8)
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
+        self.client.credentials()
+        self.assertNotEqual(self.iniciar_sesion('externo@datatest.com')['token'], primero)
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 200)
+
+    @override_settings(CACHES=CON_CACHE)
+    def test_limita_los_intentos_de_login_por_ip(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        def intentar(ip):
+            return self.client.post(
+                '/api/auth/login/',
+                {'correo': 'admin@datatest.com', 'password': 'x'},
+                format='json',
+                # Cambiar X-Forwarded-For no sirve para saltarse el límite
+                headers={'CF-Connecting-IP': ip, 'X-Forwarded-For': f'9.9.9.{len(estados)}'},
+            ).status_code
+
+        estados = []
+        for _ in range(11):
+            estados.append(intentar('1.1.1.1'))
+        self.assertEqual(estados, [400] * 10 + [429])
+        self.assertEqual(intentar('2.2.2.2'), 400)
+
+    @override_settings(CACHES=CON_CACHE)
+    def test_limita_las_cuentas_nuevas_por_ip(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        estados = [
+            self.client.post(
+                '/api/auth/register/', {'correo': f'u{n}@x.com', 'password': 'clave-larga-1'}, format='json'
+            ).status_code
+            for n in range(11)
+        ]
+        self.assertEqual(estados, [201] * 10 + [429])
+
+
+class RegistroTests(ApiTestCase):
+    def registrar(self, correo='Juan.Perez@X.com', password='clave-larga-1'):
+        return self.client.post('/api/auth/register/', {'correo': correo, 'password': password}, format='json')
+
+    def test_un_correo_con_mayusculas_puede_entrar(self):
+        self.assertEqual(self.registrar().status_code, 201)
+        for correo in ('Juan.Perez@X.com', 'juan.perez@x.com'):
+            self.assertEqual(self.login(correo=correo, password='clave-larga-1').status_code, 200)
+
+    def test_no_permite_repetir_un_correo_cambiando_mayusculas(self):
+        self.registrar()
+        respuesta = self.registrar(correo='JUAN.PEREZ@x.com')
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertEqual(respuesta.data['correo'], ['Ya existe una cuenta con este correo.'])
+
+    def test_rechaza_contrasenas_debiles(self):
+        for password in ('corta1', 'password123', '1234567890', 'juan.perez'):
+            with self.subTest(password=password):
+                respuesta = self.registrar(password=password)
+                self.assertEqual(respuesta.status_code, 400)
+                self.assertIn('contraseña', str(respuesta.data['password']).lower())
+
+    def test_la_migracion_corrige_los_correos_ya_guardados(self):
+        UsuarioModel.objects.create(correo='Ana@x.com')
+        UsuarioModel.objects.create(correo='Repetido@x.com')
+        UsuarioModel.objects.create(correo='repetido@x.com')
+        migracion = import_module('inventario.migrations.0008_correos_en_minusculas')
+        migracion.pasar_a_minusculas(apps, None)
+        correos = set(UsuarioModel.objects.filter(correo__endswith='@x.com').values_list('correo', flat=True))
+        self.assertEqual(correos, {'ana@x.com', 'Repetido@x.com', 'repetido@x.com'})
+
+
+class AuditoriaTests(ApiTestCase):
+    def setUp(self):
+        self.iniciar_sesion('admin@datatest.com')
+
+    def cadena(self):
+        return [Bloque(**bloque) for bloque in self.client.get('/api/auditoria/').json()]
+
+    def test_registra_cada_cambio_en_una_cadena_valida(self):
+        self.client.post('/api/empresas/', EMPRESA, format='json')
+        producto = self.client.post('/api/productos/', datos_producto(), format='json').data
+        self.client.patch(f'/api/productos/{producto["id"]}/', {'cantidad': 1}, format='json')
+        self.client.delete(f'/api/productos/{producto["id"]}/')
+        self.client.put('/api/empresas/900-1/', EMPRESA, format='json')
+        self.client.delete('/api/empresas/900-1/')
+
+        cadena = self.cadena()
+        self.assertEqual(
+            [bloque.action for bloque in cadena],
+            [
+                'GENESIS',
+                'CREAR_EMPRESA',
+                'CREAR_PRODUCTO',
+                'EDITAR_PRODUCTO',
+                'ELIMINAR_PRODUCTO',
+                'EDITAR_EMPRESA',
+                'ELIMINAR_EMPRESA',
+            ],
+        )
+        self.assertEqual(cadena[2].details, "Producto Código P-1, Nombre 'Portátil', Empresa NIT 900-1")
+        self.assertTrue(cadena_es_valida(cadena))
+
+        BloqueAuditoriaModel.objects.filter(index=3).update(details='alterado')
+        self.assertFalse(cadena_es_valida(self.cadena()))
+
+    def test_detecta_un_bloque_eliminado(self):
+        for nit in ('1', '2', '3'):
+            self.client.post('/api/empresas/', {**EMPRESA, 'nit': nit}, format='json')
+        BloqueAuditoriaModel.objects.filter(index=2).delete()
+        self.assertFalse(cadena_es_valida(self.cadena()))
+
+    def test_no_registra_lo_que_se_rechaza_ni_acepta_registros_externos(self):
+        self.client.post('/api/empresas/', {**EMPRESA, 'nombre': 'D'}, format='json')
+        self.assertFalse(BloqueAuditoriaModel.objects.exists())
+        self.assertEqual(self.client.post('/api/auditoria/', {'action': 'FALSO'}, format='json').status_code, 405)
+        self.client.credentials()
+        self.assertEqual(self.client.get('/api/auditoria/').status_code, 401)
+
+    def test_si_falla_la_auditoria_no_se_guarda_el_cambio(self):
+        self.client.raise_request_exception = False
+        with patch('inventario.views.registrar', side_effect=RuntimeError):
+            self.assertEqual(self.client.post('/api/empresas/', EMPRESA, format='json').status_code, 500)
+        self.assertFalse(EmpresaModel.objects.exists())
+
+
+class CorsTests(ApiTestCase):
+    def permitido(self, origen):
+        respuesta = self.client.get('/api/health/', headers={'Origin': origen})
+        return respuesta.headers.get('Access-Control-Allow-Origin') == origen
+
+    def test_solo_acepta_el_frontend(self):
+        self.assertTrue(self.permitido('https://datasoft-inventory.vercel.app'))
+        self.assertTrue(self.permitido('https://datasoft-inventory-git-una-rama-dev-rok.vercel.app'))
+        for ajeno in ('https://otro.com', 'https://datasoft-inventory-x-dev-rok.vercel.app.otro.com'):
+            self.assertFalse(self.permitido(ajeno))

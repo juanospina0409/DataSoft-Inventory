@@ -35,6 +35,10 @@ export default function Register() {
       });
       const data = await response.json();
 
+      if (response.status === 429) {
+        setError('Se crearon demasiadas cuentas desde esta red. Vuelve a intentarlo mañana.');
+        return;
+      }
       if (!response.ok) {
         const validationError = Object.values(data).flat().join(' ');
         setError(validationError || data.error || 'No fue posible registrar el usuario');
