@@ -1,8 +1,15 @@
+import os
+from importlib import import_module
+from unittest.mock import patch
+
+from django.apps import apps
 from init_db import setup_users
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .models import EmpresaModel, ProductoModel, UsuarioModel
 
+CLAVES = {'admin@datatest.com': 'clave-admin-de-prueba', 'externo@datatest.com': 'password123'}
 EMPRESA = {'nit': '900-1', 'nombre': 'Datasoft', 'direccion': 'Calle 1', 'telefono': '555-5555'}
 
 
@@ -23,10 +30,14 @@ class ApiTestCase(APITestCase):
 
     @classmethod
     def setUpTestData(cls):
-        setup_users()
+        with patch.dict(os.environ, ADMIN_PASSWORD=CLAVES['admin@datatest.com']):
+            setup_users()
 
-    def iniciar_sesion(self, correo, password='password123'):
-        respuesta = self.client.post('/api/auth/login/', {'correo': correo, 'password': password}, format='json')
+    def login(self, **datos):
+        return self.client.post('/api/auth/login/', datos, format='json')
+
+    def iniciar_sesion(self, correo):
+        respuesta = self.login(correo=correo, password=CLAVES[correo.strip().lower()])
         self.assertEqual(respuesta.status_code, 200, respuesta.content)
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {respuesta.data["token"]}')
         return respuesta.data
@@ -48,11 +59,25 @@ class AutenticacionTests(ApiTestCase):
         self.iniciar_sesion('  ADMIN@datatest.com ')
 
     def test_login_rechaza_password_incorrecta(self):
-        respuesta = self.client.post(
-            '/api/auth/login/', {'correo': 'admin@datatest.com', 'password': 'incorrecta'}, format='json'
-        )
+        respuesta = self.login(correo='admin@datatest.com', password='incorrecta')
         self.assertEqual(respuesta.status_code, 400)
         self.assertNotIn('token', respuesta.data)
+
+    def test_login_incompleto_devuelve_400(self):
+        for datos in ({}, {'correo': None}, {'correo': 'admin@datatest.com'}, {'password': 'x'}):
+            with self.subTest(datos=datos):
+                self.assertEqual(self.login(**datos).status_code, 400)
+
+    def test_registro_publico_no_puede_crear_administradores(self):
+        respuesta = self.client.post(
+            '/api/auth/register/',
+            {'correo': 'intruso@datatest.com', 'password': 'clave-larga-1', 'rol': 'Administrador', 'is_admin': True},
+            format='json',
+        )
+        self.assertEqual(respuesta.status_code, 201)
+        intruso = UsuarioModel.objects.get(correo='intruso@datatest.com')
+        self.assertEqual(intruso.rol, 'Externo')
+        self.assertFalse(intruso.is_admin)
 
     def test_perfil_requiere_token(self):
         self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
@@ -69,6 +94,58 @@ class AutenticacionTests(ApiTestCase):
         self.assertEqual(usuario.rol, 'Externo')
         self.assertNotEqual(usuario.password, 'clave-larga-1')
         self.assertTrue(usuario.check_password('clave-larga-1'))
+
+
+class AdministradorInicialTests(ApiTestCase):
+    def setUp(self):
+        self.admin = UsuarioModel.objects.get(correo='admin@datatest.com')
+
+    def configurar(self, password):
+        with patch.dict(os.environ, ADMIN_PASSWORD=password):
+            setup_users()
+        self.admin.refresh_from_db()
+
+    def revocar(self):
+        migracion = import_module('inventario.migrations.0003_revocar_password_publica')
+        migracion.revocar_password_publica(apps, None)
+        self.admin.refresh_from_db()
+
+    def usar_password_publica(self):
+        self.admin.set_password('password123')
+        self.admin.save()
+
+    def test_sin_variable_no_se_crea_el_administrador(self):
+        self.admin.delete()
+        with patch.dict(os.environ, ADMIN_PASSWORD=''):
+            setup_users()
+        self.assertFalse(UsuarioModel.objects.filter(correo='admin@datatest.com').exists())
+
+    def test_la_migracion_anula_la_password_publica_y_sus_sesiones(self):
+        self.usar_password_publica()
+        for usuario in UsuarioModel.objects.all():
+            Token.objects.create(user=usuario)
+        self.revocar()
+        self.assertFalse(self.admin.has_usable_password())
+        # La cuenta pública de solo lectura no se toca
+        self.assertEqual(Token.objects.get().user.correo, 'externo@datatest.com')
+        self.iniciar_sesion('externo@datatest.com')
+
+    def test_la_migracion_respeta_una_password_privada(self):
+        self.revocar()
+        self.iniciar_sesion('admin@datatest.com')
+
+    def test_tras_revocar_solo_vale_la_password_de_la_variable(self):
+        self.usar_password_publica()
+        self.revocar()
+        self.configurar('')
+        self.assertFalse(self.admin.has_usable_password())
+        self.configurar('clave-nueva')
+        self.assertTrue(self.admin.check_password('clave-nueva'))
+        self.assertEqual(self.admin.rol, 'Administrador')
+
+    def test_no_pisa_una_password_ya_configurada(self):
+        self.configurar('otra-clave')
+        self.assertTrue(self.admin.check_password(CLAVES['admin@datatest.com']))
 
 
 class PermisosTests(ApiTestCase):

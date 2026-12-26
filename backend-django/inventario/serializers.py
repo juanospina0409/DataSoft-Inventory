@@ -42,13 +42,14 @@ class UsuarioRegistroSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UsuarioModel
-        fields = ['correo', 'password', 'rol']
+        # 'rol' no se acepta: el registro es público y solo crea usuarios externos
+        fields = ['correo', 'password']
 
     def create(self, validated_data):
         # Se usa el manager personalizado para encriptar la contraseña correctamente
         user = UsuarioModel.objects.create_user(
             correo=validated_data['correo'],
             password=validated_data['password'],
-            rol=validated_data.get('rol', 'Externo'),
+            rol='Externo',
         )
         return user

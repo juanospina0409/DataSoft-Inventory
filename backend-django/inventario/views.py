@@ -96,8 +96,8 @@ def registrar_usuario(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def login_usuario(request):
-    correo = request.data.get('correo').lower().strip()
-    password = request.data.get('password', '')
+    correo = str(request.data.get('correo') or '').lower().strip()
+    password = str(request.data.get('password') or '')
 
     if not correo or not password:
         return Response({'error': 'Debe proporcionar correo y contraseña'}, status=status.HTTP_400_BAD_REQUEST)

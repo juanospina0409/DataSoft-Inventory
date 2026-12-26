@@ -10,7 +10,6 @@ export default function Register() {
   const [correo, setCorreo] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [rol, setRol] = useState('Externo');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
@@ -31,7 +30,7 @@ export default function Register() {
       const response = await fetch(`${DJANGO_URL}/api/auth/register/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ correo, password, rol }),
+        body: JSON.stringify({ correo, password }),
       });
       const data = await response.json();
 
@@ -45,7 +44,6 @@ export default function Register() {
       setCorreo('');
       setPassword('');
       setConfirmPassword('');
-      setRol('Externo');
     } catch (err) {
       setError('Error al conectar con el servidor backend', err);
     } finally {
@@ -61,7 +59,9 @@ export default function Register() {
       <div className="auth-wrapper">
         <div className="auth-card">
           <h2 className="card-title">Crear cuenta</h2>
-          <p className="card-subtitle">Registra un nuevo usuario en DataSoft Inventory</p>
+          <p className="card-subtitle">
+            Podrás consultar el inventario y probar el asistente de IA
+          </p>
 
           {error && (
             <div className="alert alert-danger">
@@ -104,21 +104,6 @@ export default function Register() {
                   required
                 />
               </div>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="rol">
-                Rol
-              </label>
-              <select
-                id="rol"
-                className="form-control"
-                value={rol}
-                onChange={(event) => setRol(event.target.value)}
-              >
-                <option value="Externo">Externo</option>
-                <option value="Administrador">Administrador</option>
-              </select>
             </div>
 
             <div className="form-group">

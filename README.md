@@ -8,6 +8,16 @@ https://github.com/user-attachments/assets/b426c01e-78a2-4b4d-a322-0149bda94743
 
 ---
 
+## Cuenta de Demostración
+
+| Correo | Contraseña | Rol |
+|---|---|---|
+| `externo@datatest.com` | `password123` | Externo (solo lectura) |
+
+Permite consultar empresas, productos e inventario, y probar la IA desde **IA & Auditoría**.
+
+---
+
 ## Tabla de Contenidos
 
 - [Arquitectura del Sistema](#arquitectura-del-sistema)
@@ -142,6 +152,7 @@ Consulta el archivo [`.env.example`](.env.example) como plantilla:
 | `DB_PASSWORD` | Contraseña de PostgreSQL | `lite_password` |
 | `DB_NAME` | Nombre de la base de datos | `lite_db` |
 | `DB_PORT` | Puerto de la base de datos (por defecto) | `5432` |
+| `ADMIN_PASSWORD` | Contraseña inicial de `admin@datatest.com`. Sin ella, esa cuenta no puede entrar | *(elige una propia)* |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para IA) | `tu_api_key_aqui` |
 | `BREVO_API_KEY` | API Key de Brevo (para envío de correos) | `tu_api_key_de_brevo` |
 
@@ -155,6 +166,7 @@ Cuando el proyecto se encuentra desplegado en producción, las variables se conf
   * `GEMINI_API_KEY`: API Key para el copiloto de IA de Google Gemini.
   * Variables de la base de datos PostgreSQL de producción (`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_HOST`).
   * `DJANGO_SECRET_KEY`: Llave secreta para Django.
+  * `ADMIN_PASSWORD`: Contraseña inicial del administrador (solo en el backend Django).
 
 * **En Vercel** (Frontend Next.js):
   * `NEXT_PUBLIC_API_URL`: URL de la API del backend en Render (ej. `https://...onrender.com`).
@@ -267,7 +279,7 @@ npm run dev
 
 - **CRUD de Empresas y Productos** con control de acceso por roles.
 - **Autenticación con tokens** y contraseñas encriptadas.
-- **Roles de usuario**: `Administrador` (CRUD completo) y `Externo` (solo lectura).
+- **Roles de usuario**: `Administrador` (CRUD completo) y `Externo` (solo lectura). El registro público solo crea usuarios `Externo`.
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.
 - **Copiloto de IA** que sugiere descripciones de productos usando Google Gemini.
