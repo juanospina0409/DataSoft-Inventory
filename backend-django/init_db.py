@@ -9,12 +9,30 @@ from django.core.management import call_command
 from inventario.models import UsuarioModel
 
 
-def setup_users():
-    # Solo se crean si faltan: cifrar contraseñas en cada arranque retrasa el despertar en Render
-    if not UsuarioModel.objects.filter(correo='admin@datatest.com').exists():
-        UsuarioModel.objects.create_superuser('admin@datatest.com', 'password123')
-        print('Usuario admin@datatest.com creado correctamente.')
+def setup_admin():
+    """Crea el administrador, o le asigna contraseña si no tiene una válida."""
+    admin = UsuarioModel.objects.filter(correo='admin@datatest.com').first()
+    if admin and admin.has_usable_password():
+        return
 
+    password = os.environ.get('ADMIN_PASSWORD')
+    if not password:
+        print('AVISO: falta ADMIN_PASSWORD; admin@datatest.com no podrá iniciar sesión.')
+        return
+
+    if admin:
+        admin.set_password(password)
+        admin.save(update_fields=['password'])
+    else:
+        UsuarioModel.objects.create_superuser('admin@datatest.com', password)
+    print('Contraseña de admin@datatest.com configurada desde ADMIN_PASSWORD.')
+
+
+def setup_users():
+    # Solo se cifra lo que falta: hacerlo en cada arranque retrasa el despertar en Render
+    setup_admin()
+
+    # Cuenta pública de demostración, de solo lectura: su contraseña está en el README
     if not UsuarioModel.objects.filter(correo='externo@datatest.com').exists():
         UsuarioModel.objects.create_user('externo@datatest.com', 'password123')
         print('Usuario externo@datatest.com creado correctamente.')

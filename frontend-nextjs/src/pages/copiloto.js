@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
 import { Cpu, ShieldCheck, ShieldAlert, Sparkles, RefreshCw, Layers } from 'lucide-react';
@@ -15,7 +15,7 @@ export default function Copiloto() {
   const [aiResult, setAiResult] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
 
-  const fetchLedger = async () => {
+  const fetchLedger = useCallback(async () => {
     setLoadingLedger(true);
     try {
       const res = await fetch(`${FASTAPI_URL}/api/micro/blockchain/ledger`);
@@ -28,7 +28,13 @@ export default function Copiloto() {
     } finally {
       setLoadingLedger(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      fetchLedger();
+    });
+  }, [fetchLedger]);
 
   const handleAISubmit = async (e) => {
     e.preventDefault();
