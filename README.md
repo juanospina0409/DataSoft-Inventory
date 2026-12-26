@@ -177,19 +177,23 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
   npm run lint
   npm run format
   ```
-- **Tests Unitarios (FastAPI):**
+- **Pruebas de Django** (necesitan PostgreSQL en ejecución; usan una base de datos temporal):
+  ```bash
+  cd backend-django
+  python3 manage.py test
+  ```
+  Cubren autenticación, usuarios de demostración, permisos por rol, validación de dominio y CRUD de empresas y productos.
+- **Pruebas de FastAPI** (Brevo y Gemini se simulan: no envían correos ni consumen cuota):
   ```bash
   cd microservice-fastapi
+  pip install pytest httpx
   python3 -m pytest
   ```
-  El script valida:
-  1. Login de admin y usuario externo
-  2. Restricción de permisos (usuario externo no puede crear empresas)
-  3. Creación de empresa y producto como admin
-  4. Generación de PDF
-  5. Envío simulado de correo
-  6. Sugerencia de IA
-  7. Consulta del libro de auditoría
+  Cubren generación de PDF, envío de correo, sugerencia de IA y libro de auditoría.
+
+### Integración continua (CI)
+
+GitHub Actions ejecuta [`ci.yml`](.github/workflows/ci.yml) en cada PR, en cada push a `main` y todos los lunes. Comprueba el estilo, las migraciones, las pruebas, el build del frontend y las tres imágenes Docker.
 
 ---
 

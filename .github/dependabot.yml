@@ -1,0 +1,90 @@
+# Actualizaciones de versión de Dependabot. Las alertas y las actualizaciones
+# de seguridad se activan en GitHub: Settings > Advanced Security.
+#
+# backend-django y microservice-fastapi no están incluidos: sus requirements.in
+# no fijan versiones, así que Dependabot no tiene nada que actualizar ahí.
+version: 2
+
+updates:
+  # Frontend (Next.js)
+  - package-ecosystem: npm
+    directory: /frontend-nextjs
+    schedule:
+      interval: monthly
+      time: '08:00'
+      timezone: America/Bogota
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    # Cada paquete entra en el primer grupo que coincida. Las versiones mayores
+    # que no están en un grupo llegan en un PR aparte.
+    groups:
+      react: # deben subir siempre juntos
+        patterns:
+          - react
+          - react-dom
+      eslint: # deben subir siempre juntos
+        patterns:
+          - eslint
+          - '@eslint/js'
+      menores-y-parches:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  # Paquete de dominio compartido (Poetry)
+  - package-ecosystem: pip
+    directory: /domain-package
+    schedule:
+      interval: monthly
+      time: '08:00'
+      timezone: America/Bogota
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      menores-y-parches:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  # Imágenes base de los Dockerfile
+  - package-ecosystem: docker
+    directories:
+      - /backend-django
+      - /microservice-fastapi
+      - /frontend-nextjs
+    schedule:
+      interval: monthly
+      time: '08:00'
+      timezone: America/Bogota
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # El cambio de versión mayor de Node se decide a mano (solo LTS).
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+
+  # Acciones que usa el CI
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: '08:00'
+      timezone: America/Bogota
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      acciones:
+        patterns:
+          - '*'
