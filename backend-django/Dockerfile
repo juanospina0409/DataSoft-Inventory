@@ -20,4 +20,4 @@ COPY backend-django /app/
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python manage.py migrate --noinput && python init_db.py && gunicorn core.wsgi:application --bind 0.0.0.0:8000"]
+CMD ["sh", "-c", "python init_db.py && exec gunicorn core.wsgi:application --bind 0.0.0.0:8000"]
