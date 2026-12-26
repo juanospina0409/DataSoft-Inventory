@@ -7,10 +7,12 @@ from pydantic import ValidationError as PydanticValidationError
 from rest_framework import status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import SAFE_METHODS, AllowAny, BasePermission
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .models import EmpresaModel, ProductoModel
+from .permisos import PermisoInventario
 from .serializers import EmpresaSerializer, ProductoSerializer, UsuarioRegistroSerializer
 
 
@@ -22,27 +24,12 @@ def health_check(request):
 
 
 # ==========================================
-# PERMISO PERSONALIZADO PARA ADMINISTRADORES
-# ==========================================
-class IsAdministradorOrReadOnly(BasePermission):
-    """
-    Permiso que permite ver (GET) a cualquier usuario,
-    pero requiere ser Administrador para crear, editar o eliminar.
-    """
-
-    def has_permission(self, request, view):
-        if request.method in SAFE_METHODS:
-            return True
-        return request.user.is_authenticated and request.user.rol == 'Administrador'
-
-
-# ==========================================
 # VIEWSET DE EMPRESA (Con Validación de Dominio y Permisos)
 # ==========================================
 class EmpresaViewSet(viewsets.ModelViewSet):
     queryset = EmpresaModel.objects.all()
     serializer_class = EmpresaSerializer
-    permission_classes = [IsAdministradorOrReadOnly]
+    permission_classes = [PermisoInventario]
 
     def create(self, request, *args, **kwargs):
         try:
@@ -67,14 +54,27 @@ class EmpresaViewSet(viewsets.ModelViewSet):
             )
         return super().update(request, *args, **kwargs)
 
+    def perform_create(self, serializer):
+        serializer.save(creado_por=self.request.user)
+
+    def perform_destroy(self, instance):
+        # Eliminar una empresa elimina sus productos: no debe llevarse los de otras personas
+        ajenos = instance.productos.exclude(creado_por=self.request.user)
+        if not self.request.user.is_admin and ajenos.exists():
+            raise PermissionDenied('No puedes eliminar esta empresa porque tiene productos de otras personas.')
+        instance.delete()
+
 
 # ==========================================
 # 2. VIEWSET DE PRODUCTO
 # ==========================================
 class ProductoViewSet(viewsets.ModelViewSet):
-    queryset = ProductoModel.objects.all()
+    queryset = ProductoModel.objects.select_related('empresa')
     serializer_class = ProductoSerializer
-    permission_classes = [IsAdministradorOrReadOnly]
+    permission_classes = [PermisoInventario]
+
+    def perform_create(self, serializer):
+        serializer.save(creado_por=self.request.user)
 
 
 # ==========================================
@@ -107,7 +107,10 @@ def login_usuario(request):
         return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_400_BAD_REQUEST)
 
     token, created = Token.objects.get_or_create(user=user)
-    return Response({'token': token.key, 'correo': user.correo, 'rol': user.rol}, status=status.HTTP_200_OK)
+    return Response(
+        {'token': token.key, 'correo': user.correo, 'rol': user.rol, 'es_principal': user.is_admin},
+        status=status.HTTP_200_OK,
+    )
 
 
 # ==========================================

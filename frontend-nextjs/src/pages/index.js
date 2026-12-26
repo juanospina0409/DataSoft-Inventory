@@ -89,9 +89,11 @@ export default function Home() {
             {user.rol}
           </span>
           .
-          {user.rol === 'Administrador'
-            ? ' Tienes control total sobre el inventario, incluyendo el registro, edición y eliminación de empresas y productos.'
-            : ' Puedes navegar y visualizar la información del inventario de empresas como visitante.'}
+          {user.rol === 'Administrador' && !user.esPrincipal
+            ? ' Puedes registrar empresas y productos, y editar o eliminar los que hayas creado tú.'
+            : user.rol === 'Administrador'
+              ? ' Tienes control total sobre el inventario, incluyendo el registro, edición y eliminación de empresas y productos.'
+              : ' Puedes navegar y visualizar la información del inventario de empresas como visitante.'}
         </p>
       </div>
 
