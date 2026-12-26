@@ -11,10 +11,11 @@ from xml.sax.saxutils import escape
 
 import requests
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from seguridad import Sesion, consumir_uso
 
 # Cargar variables de entorno del archivo .env que está en la raíz
 # Buscamos la raíz subiendo un nivel desde el directorio del microservicio
@@ -62,8 +63,9 @@ class EmailSendDTO(BaseModel):
 
 
 class AISuggestDTO(BaseModel):
-    nombre: str
-    caracteristicas: str
+    # El tope evita que una sola petición gaste miles de tokens
+    nombre: str = Field(max_length=255)
+    caracteristicas: str = Field(max_length=5000)
 
 
 class TransactionDTO(BaseModel):
@@ -432,7 +434,7 @@ def read_root():
 
 # Generar Reporte PDF
 @app.post('/api/micro/pdf/generate')
-def generate_pdf(productos: List[ProductoDTO]):
+def generate_pdf(productos: List[ProductoDTO], sesion: Sesion):
     try:
         buffer = build_pdf_buffer(productos)
         return StreamingResponse(
@@ -446,7 +448,8 @@ def generate_pdf(productos: List[ProductoDTO]):
 
 # Enviar Reporte PDF por correo real a CUALQUIER destinatario vía Brevo API (Puerto 443)
 @app.post('/api/micro/email/send-pdf')
-def send_pdf(dto: EmailSendDTO):
+def send_pdf(dto: EmailSendDTO, request: Request, sesion: Sesion):
+    restantes = consumir_uso('correo', request, sesion)
     try:
         # 1. Generar el buffer del PDF a partir de los datos
         buffer = build_pdf_buffer(dto.productos)
@@ -486,7 +489,7 @@ def send_pdf(dto: EmailSendDTO):
             if response.status_code in [200, 201]:
                 return {
                     'status': 'success',
-                    'message': f'Reporte enviado exitosamente al correo {dto.email}.',
+                    'message': f'Reporte enviado exitosamente al correo {dto.email}. Envíos restantes hoy: {restantes}.',
                 }
             else:
                 print(f'[BREVO ERROR] Status: {response.status_code} - Detail: {response.text}')
@@ -502,7 +505,7 @@ def send_pdf(dto: EmailSendDTO):
 
 # Funcionalidad de Asistente de IA (Gemini)
 @app.post('/api/micro/ai/suggest')
-def ai_suggest_description(dto: AISuggestDTO):
+def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
     gemini_key = os.getenv('GEMINI_API_KEY')
 
     if not gemini_key:
@@ -510,6 +513,8 @@ def ai_suggest_description(dto: AISuggestDTO):
             status_code=500,
             detail='Error de Configuración: La variable GEMINI_API_KEY no está definida en el archivo .env o no se leyó correctamente.',
         )
+
+    restantes = consumir_uso('ia', request, sesion)
 
     # Se utiliza v1beta con la estructura oficial recomendada por Google
     url = 'https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent'
@@ -536,7 +541,7 @@ def ai_suggest_description(dto: AISuggestDTO):
             data = res.json()
             if 'candidates' in data and len(data['candidates']) > 0:
                 suggested_text = data['candidates'][0]['content']['parts'][0]['text']
-                return {'suggested': suggested_text.strip()}
+                return {'suggested': suggested_text.strip(), 'restantes': restantes}
             else:
                 raise HTTPException(status_code=502, detail='Google AI respondió con una estructura inesperada.')
         else:
@@ -552,7 +557,7 @@ def ai_suggest_description(dto: AISuggestDTO):
 
 # Libro Criptográfico de Auditoría (Blockchain)
 @app.post('/api/micro/blockchain/add')
-def add_transaction_block(dto: TransactionDTO):
+def add_transaction_block(dto: TransactionDTO, sesion: Sesion):
     try:
         previous_block = blockchain[-1]
         new_index = previous_block.index + 1
@@ -573,7 +578,7 @@ def add_transaction_block(dto: TransactionDTO):
 
 
 @app.get('/api/micro/blockchain/ledger')
-def get_blockchain_ledger():
+def get_blockchain_ledger(sesion: Sesion):
     # Validar integridad en tiempo real
     is_valid = True
     for i in range(1, len(blockchain)):

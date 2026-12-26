@@ -165,3 +165,21 @@ REST_FRAMEWORK = {
 
 # URL del Microservicio FastAPI para consumo interno
 FASTAPI_SERVICE_URL = env('FASTAPI_SERVICE_URL', default='https://microservice-fastapi.onrender.com')
+
+# Clave compartida con FastAPI. Sin ella, la IA y el envío de correos quedan desactivados
+INTERNAL_API_KEY = env('INTERNAL_API_KEY', default='')
+
+# Usos diarios permitidos. El total protege la cuota gratuita: unas 20 solicitudes
+# diarias en Gemini 2.5 Flash y 300 correos en Brevo
+LIMITES_USO = {
+    'ia': {
+        'equipo': env.int('LIMITE_IA_EQUIPO', default=4),
+        'ip': env.int('LIMITE_IA_IP', default=8),
+        'total': env.int('LIMITE_IA_TOTAL', default=15),
+    },
+    'correo': {
+        'equipo': env.int('LIMITE_CORREO_EQUIPO', default=4),
+        'ip': env.int('LIMITE_CORREO_IP', default=8),
+        'total': env.int('LIMITE_CORREO_TOTAL', default=30),
+    },
+}

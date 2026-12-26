@@ -1,0 +1,64 @@
+"""Control de acceso: Django valida la sesión y lleva la cuenta de los usos diarios."""
+
+import os
+from typing import Annotated
+
+import requests
+from fastapi import Depends, Header, HTTPException, Request
+
+LARGO_MAXIMO_EQUIPO = 64
+
+
+def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> requests.Response:
+    # Se lee en cada llamada porque main.py carga el .env después de importar este módulo
+    backend = os.getenv('BACKEND_URL', 'https://backend-django-3dq5.onrender.com').rstrip('/')
+    headers = {'Authorization': token, **opciones.pop('headers', {})}
+    try:
+        # Margen amplio: Render puede tardar en despertar al backend
+        respuesta = requests.request(metodo, f'{backend}{ruta}', headers=headers, timeout=60, **opciones)
+    except requests.exceptions.RequestException as e:
+        print(f'[SEGURIDAD] No se pudo consultar a Django: {e}')
+        raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
+    if respuesta.status_code == 401:
+        raise HTTPException(status_code=401, detail='Tu sesión no es válida. Vuelve a iniciar sesión.')
+    return respuesta
+
+
+def exigir_sesion(authorization: Annotated[str, Header()] = '') -> str:
+    """Devuelve el encabezado de autorización después de comprobarlo con Django."""
+    if not authorization:
+        raise HTTPException(status_code=401, detail='Debes iniciar sesión para usar esta función.')
+    if _consultar_django('GET', '/api/auth/me/', authorization).status_code != 200:
+        raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
+    return authorization
+
+
+Sesion = Annotated[str, Depends(exigir_sesion)]
+
+
+def _ip_del_visitante(request: Request) -> str:
+    # Render recibe el tráfico a través de Cloudflare, que escribe este encabezado.
+    # X-Forwarded-For no sirve: Render conserva el valor que envíe el visitante.
+    return request.headers.get('cf-connecting-ip') or (request.client.host if request.client else 'desconocida')
+
+
+def consumir_uso(servicio: str, request: Request, sesion: str) -> int:
+    """Descuenta un uso diario de 'ia' o 'correo' y devuelve los que le quedan al equipo."""
+    respuesta = _consultar_django(
+        'POST',
+        f'/api/uso/{servicio}/',
+        sesion,
+        headers={'X-Clave-Interna': os.getenv('INTERNAL_API_KEY', '')},
+        json={
+            'equipo': request.headers.get('x-equipo', '')[:LARGO_MAXIMO_EQUIPO],
+            'ip': _ip_del_visitante(request),
+        },
+    )
+    if respuesta.status_code == 429:
+        raise HTTPException(
+            status_code=429, detail='Se alcanzó el límite de usos de hoy para esta función. Vuelve a intentarlo mañana.'
+        )
+    if respuesta.status_code != 200:
+        print(f'[SEGURIDAD] Django rechazó el uso de {servicio}: {respuesta.status_code}. Revisa INTERNAL_API_KEY.')
+        raise HTTPException(status_code=503, detail='Esta función no está disponible en este momento.')
+    return respuesta.json()['restantes']

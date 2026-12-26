@@ -99,3 +99,24 @@ class UsuarioModel(AbstractBaseUser):
     @property
     def is_staff(self):
         return self.is_admin
+
+
+# ==========================================
+# 4. USO DIARIO DE SERVICIOS EXTERNOS
+# ==========================================
+class UsoServicioModel(models.Model):
+    """Cuenta cuántas veces se usó hoy un servicio desde un equipo, una IP o en total."""
+
+    fecha = models.DateField()
+    servicio = models.CharField(max_length=20)
+    clave = models.CharField(max_length=80)
+    cantidad = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'uso_servicios'
+        constraints = [
+            models.UniqueConstraint(fields=['fecha', 'servicio', 'clave'], name='uso_unico_por_dia'),
+        ]
+
+    def __str__(self):
+        return f'{self.fecha} {self.servicio}: {self.cantidad}'

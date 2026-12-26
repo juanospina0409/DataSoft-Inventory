@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
+import { llamarMicroservicio } from '../lib/microservicio';
 import { Building2, Plus, Edit2, Trash2, X, AlertCircle } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
-const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL;
 
 export default function Empresas() {
   const [empresas, setEmpresas] = useState([]);
@@ -116,13 +116,9 @@ export default function Empresas() {
 
         // Registrar transacción en el Ledger de Auditoría (Blockchain)
         try {
-          await fetch(`${FASTAPI_URL}/api/micro/blockchain/add`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: modalMode === 'create' ? 'CREAR_EMPRESA' : 'EDITAR_EMPRESA',
-              details: `Empresa con NIT ${formData.nit} y Nombre '${formData.nombre}'`,
-            }),
+          await llamarMicroservicio('/api/micro/blockchain/add', {
+            action: modalMode === 'create' ? 'CREAR_EMPRESA' : 'EDITAR_EMPRESA',
+            details: `Empresa con NIT ${formData.nit} y Nombre '${formData.nombre}'`,
           });
         } catch (bcErr) {
           console.error('Error logging to blockchain ledger:', bcErr);
@@ -164,13 +160,9 @@ export default function Empresas() {
 
         // Registrar en Blockchain
         try {
-          await fetch(`${FASTAPI_URL}/api/micro/blockchain/add`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'ELIMINAR_EMPRESA',
-              details: `Empresa con NIT ${nit} y Nombre '${nombre}'`,
-            }),
+          await llamarMicroservicio('/api/micro/blockchain/add', {
+            action: 'ELIMINAR_EMPRESA',
+            details: `Empresa con NIT ${nit} y Nombre '${nombre}'`,
           });
         } catch (bcErr) {
           console.error('Error logging deletion to blockchain:', bcErr);
