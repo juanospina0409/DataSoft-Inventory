@@ -69,16 +69,17 @@ class AutenticacionTests(ApiTestCase):
             with self.subTest(datos=datos):
                 self.assertEqual(self.login(**datos).status_code, 400)
 
-    def test_registro_publico_no_puede_crear_administradores(self):
+    def test_registrarse_como_administrador_no_da_control_total(self):
         respuesta = self.client.post(
             '/api/auth/register/',
-            {'correo': 'intruso@datatest.com', 'password': 'clave-larga-1', 'rol': 'Administrador', 'is_admin': True},
+            {'correo': 'visitante@datatest.com', 'password': 'clave-larga-1', 'rol': 'Administrador', 'is_admin': True},
             format='json',
         )
         self.assertEqual(respuesta.status_code, 201)
-        intruso = UsuarioModel.objects.get(correo='intruso@datatest.com')
-        self.assertEqual(intruso.rol, 'Externo')
-        self.assertFalse(intruso.is_admin)
+        visitante = UsuarioModel.objects.get(correo='visitante@datatest.com')
+        self.assertEqual(visitante.rol, 'Administrador')
+        self.assertFalse(visitante.is_admin)
+        self.assertFalse(self.login(correo=visitante.correo, password='clave-larga-1').data['es_principal'])
 
     def test_perfil_requiere_token(self):
         self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
@@ -270,3 +271,102 @@ class LimitesDeUsoTests(ApiTestCase):
         self.client.credentials()
         self.assertEqual(self.usar().status_code, 401)
         self.assertFalse(UsoServicioModel.objects.exists())
+
+
+class DatosPropiosTests(ApiTestCase):
+    """Dos administradores registrados y los datos de la cuenta principal."""
+
+    def setUp(self):
+        self.ana = UsuarioModel.objects.create_user('ana@datatest.com', 'x', rol='Administrador')
+        self.luis = UsuarioModel.objects.create_user('luis@datatest.com', 'x', rol='Administrador')
+        self.principal = UsuarioModel.objects.get(correo='admin@datatest.com')
+        # Como los datos que ya existían: sin creador
+        self.antigua = EmpresaModel.objects.create(nit='1', nombre='Antigua', direccion='-', telefono='-')
+        self.producto_antiguo = ProductoModel.objects.create(codigo='A-1', nombre='Antiguo', empresa=self.antigua)
+
+    def como(self, usuario):
+        self.client.force_authenticate(usuario)
+
+    def crear(self, usuario, nit='900-1', codigo='P-1'):
+        self.como(usuario)
+        empresa = self.client.post('/api/empresas/', {**EMPRESA, 'nit': nit}, format='json')
+        self.assertEqual(empresa.status_code, 201, empresa.content)
+        producto = self.client.post('/api/productos/', datos_producto(empresa=nit, codigo=codigo), format='json')
+        self.assertEqual(producto.status_code, 201, producto.content)
+        return f'/api/empresas/{nit}/', f'/api/productos/{producto.data["id"]}/'
+
+    def intentar_cambiar(self, url_empresa, url_producto):
+        nit = url_empresa.split('/')[-2]
+        return {
+            self.client.put(url_empresa, {**EMPRESA, 'nit': nit}, format='json').status_code,
+            self.client.patch(url_producto, {'cantidad': 1}, format='json').status_code,
+            self.client.delete(url_producto).status_code,
+            self.client.delete(url_empresa).status_code,
+        }
+
+    def test_gestiona_lo_que_creo(self):
+        self.assertEqual(self.intentar_cambiar(*self.crear(self.ana)), {200, 204})
+
+    def test_no_puede_tocar_lo_de_otros_ni_lo_antiguo(self):
+        urls = self.crear(self.ana)
+        antiguas = f'/api/empresas/{self.antigua.nit}/', f'/api/productos/{self.producto_antiguo.pk}/'
+        self.como(self.luis)
+        self.assertEqual(self.intentar_cambiar(*urls), {403})
+        self.assertEqual(self.intentar_cambiar(*antiguas), {403})
+        self.assertEqual((EmpresaModel.objects.count(), ProductoModel.objects.count()), (2, 2))
+
+    def test_la_cuenta_principal_gestiona_todo(self):
+        urls = self.crear(self.ana)
+        self.como(self.principal)
+        self.assertEqual(self.intentar_cambiar(*urls), {200, 204})
+
+    def test_un_externo_no_gestiona_ni_lo_que_creo_cuando_era_administrador(self):
+        urls = self.crear(self.ana)
+        self.ana.rol = 'Externo'
+        self.ana.save()
+        self.assertEqual(self.intentar_cambiar(*urls), {403})
+
+    def test_indica_a_cada_quien_lo_suyo_sin_revelar_el_creador(self):
+        self.crear(self.ana)
+        esperado = {
+            self.ana: (True, True),
+            self.luis: (False, False),
+            self.principal: (False, True),
+            None: (False, False),
+        }
+        for usuario, marcas in esperado.items():
+            self.como(usuario)
+            for url in ('/api/empresas/900-1/', f'/api/productos/{ProductoModel.objects.get(codigo="P-1").pk}/'):
+                with self.subTest(usuario=usuario, url=url):
+                    datos = self.client.get(url).data
+                    self.assertEqual((datos['es_propio'], datos['puede_editar']), marcas)
+                    self.assertNotIn('ana@datatest.com', str(datos))
+
+    def test_no_puede_atribuirse_ni_ceder_un_registro(self):
+        self.como(self.luis)
+        datos = {**EMPRESA, 'creado_por': self.principal.pk, 'es_propio': False}
+        self.client.post('/api/empresas/', datos, format='json')
+        self.client.put('/api/empresas/900-1/', datos, format='json')
+        self.assertEqual(EmpresaModel.objects.get(nit='900-1').creado_por, self.luis)
+
+    def test_no_puede_sobrescribir_otra_empresa_cambiando_el_nit(self):
+        url, _ = self.crear(self.luis)
+        self.client.put(url, {**EMPRESA, 'nit': self.antigua.nit}, format='json')
+        self.antigua.refresh_from_db()
+        self.assertEqual((self.antigua.nombre, self.antigua.creado_por), ('Antigua', None))
+
+    def test_eliminar_una_empresa_no_arrastra_productos_ajenos(self):
+        url, _ = self.crear(self.ana)
+        self.como(self.luis)
+        ajeno = self.client.post('/api/productos/', datos_producto(codigo='P-LUIS'), format='json')
+        self.assertEqual(ajeno.status_code, 201)
+        self.como(self.ana)
+        respuesta = self.client.delete(url)
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertIn('otras personas', respuesta.data['detail'])
+        self.assertEqual(ProductoModel.objects.count(), 3)
+
+    def test_eliminar_la_cuenta_conserva_sus_datos(self):
+        self.crear(self.ana)
+        self.ana.delete()
+        self.assertIsNone(EmpresaModel.objects.get(nit='900-1').creado_por)

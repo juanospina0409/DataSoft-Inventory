@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 from django.db import models
 
@@ -10,6 +11,11 @@ class EmpresaModel(models.Model):
     nombre = models.CharField(max_length=255)
     direccion = models.CharField(max_length=255)
     telefono = models.CharField(max_length=50)
+
+    # Vacío en los datos anteriores a este campo: solo los gestiona la cuenta principal
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='empresas_creadas'
+    )
 
     class Meta:
         db_table = 'empresas'
@@ -34,6 +40,11 @@ class ProductoModel(models.Model):
 
     # Al eliminar una empresa, se eliminan sus productos en cascada
     empresa = models.ForeignKey(EmpresaModel, on_delete=models.CASCADE, related_name='productos')
+
+    # Vacío en los datos anteriores a este campo: solo los gestiona la cuenta principal
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='productos_creados'
+    )
 
     class Meta:
         db_table = 'productos'

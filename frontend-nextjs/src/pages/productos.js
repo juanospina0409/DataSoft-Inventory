@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
+import OwnBadge from '../components/OwnBadge';
 import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
 import { Box, Plus, Edit2, Trash2, X, AlertCircle, Sparkles } from 'lucide-react';
 
@@ -142,15 +143,18 @@ export default function Productos() {
     }
   };
 
+  // Solo se pueden seleccionar los productos que el usuario puede eliminar
+  const editables = productos.filter((p) => p.puede_editar);
+
   const handleToggleSelect = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
   };
 
   const handleToggleSelectAll = () => {
-    if (selectedIds.length === productos.length) {
+    if (selectedIds.length === editables.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(productos.map((p) => p.id));
+      setSelectedIds(editables.map((p) => p.id));
     }
   };
 
@@ -362,11 +366,14 @@ export default function Productos() {
               <thead>
                 <tr>
                   <th style={{ width: '40px' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.length === productos.length && productos.length > 0}
-                      onChange={handleToggleSelectAll}
-                    />
+                    {editables.length > 0 && (
+                      <input
+                        type="checkbox"
+                        aria-label="Seleccionar todos"
+                        checked={selectedIds.length === editables.length}
+                        onChange={handleToggleSelectAll}
+                      />
+                    )}
                   </th>
                   <th>Código</th>
                   <th>Nombre</th>
@@ -381,14 +388,20 @@ export default function Productos() {
                 {productos.map((prod) => (
                   <tr key={prod.id}>
                     <td>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(prod.id)}
-                        onChange={() => handleToggleSelect(prod.id)}
-                      />
+                      {prod.puede_editar && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar ${prod.nombre}`}
+                          checked={selectedIds.includes(prod.id)}
+                          onChange={() => handleToggleSelect(prod.id)}
+                        />
+                      )}
                     </td>
                     <td style={{ fontWeight: '700' }}>{prod.codigo}</td>
-                    <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>{prod.nombre}</td>
+                    <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>
+                      {prod.nombre}
+                      {prod.es_propio && <OwnBadge />}
+                    </td>
                     <td style={{ color: 'var(--primary)', fontWeight: '500' }}>
                       {prod.empresa_detalle ? prod.empresa_detalle.nombre : prod.empresa}
                     </td>
@@ -414,24 +427,30 @@ export default function Productos() {
                     <td style={{ fontWeight: '600' }}>{prod.cantidad}</td>
                     {isAdm && (
                       <td style={{ textAlign: 'right' }}>
-                        <div className="action-buttons" style={{ justifyContent: 'flex-end' }}>
-                          <button
-                            onClick={() => openEditModal(prod)}
-                            className="btn btn-outline btn-sm"
-                            style={{ padding: '0.35rem 0.6rem' }}
-                            title="Editar"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(prod.id, prod.codigo, prod.nombre)}
-                            className="btn btn-danger btn-sm"
-                            style={{ padding: '0.35rem 0.6rem' }}
-                            title="Eliminar"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                        {prod.puede_editar ? (
+                          <div className="action-buttons" style={{ justifyContent: 'flex-end' }}>
+                            <button
+                              onClick={() => openEditModal(prod)}
+                              className="btn btn-outline btn-sm"
+                              style={{ padding: '0.35rem 0.6rem' }}
+                              title="Editar"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(prod.id, prod.codigo, prod.nombre)}
+                              className="btn btn-danger btn-sm"
+                              style={{ padding: '0.35rem 0.6rem' }}
+                              title="Eliminar"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            Solo lectura
+                          </span>
+                        )}
                       </td>
                     )}
                   </tr>

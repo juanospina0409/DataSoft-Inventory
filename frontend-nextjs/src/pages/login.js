@@ -37,6 +37,7 @@ export default function Login() {
           JSON.stringify({
             correo: data.correo,
             rol: data.rol,
+            esPrincipal: data.es_principal,
           })
         );
         router.push('/');

@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/b426c01e-78a2-4b4d-a322-0149bda94743
 |---|---|---|
 | `externo@datatest.com` | `password123` | Externo (solo lectura) |
 
-Permite consultar empresas, productos e inventario, y probar la IA desde **IA & Auditoría**.
+Permite consultar empresas, productos e inventario, y probar la IA desde **IA & Auditoría**. Para probar el CRUD, regístrate como `Administrador`.
 
 ---
 
@@ -292,7 +292,10 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 
 - **CRUD de Empresas y Productos** con control de acceso por roles.
 - **Autenticación con tokens** y contraseñas encriptadas.
-- **Roles de usuario**: `Administrador` (CRUD completo) y `Externo` (solo lectura). El registro público solo crea usuarios `Externo`.
+- **Roles de usuario**, disponibles en el registro público:
+  - `Externo`: solo lectura.
+  - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti".
+- **Cuenta principal** (`admin@datatest.com`): gestiona todos los datos. No se puede obtener desde el registro.
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.
 - **Copiloto de IA** que sugiere descripciones de productos usando Google Gemini.

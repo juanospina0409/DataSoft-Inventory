@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
+import OwnBadge from '../components/OwnBadge';
 import { llamarMicroservicio } from '../lib/microservicio';
 import { Building2, Plus, Edit2, Trash2, X, AlertCircle } from 'lucide-react';
 
@@ -168,7 +169,8 @@ export default function Empresas() {
           console.error('Error logging deletion to blockchain:', bcErr);
         }
       } else {
-        alert('Error al eliminar la empresa. Verifique sus permisos.');
+        const data = await res.json().catch(() => ({}));
+        alert(data.detail || 'Error al eliminar la empresa. Verifique sus permisos.');
       }
     } catch (err) {
       alert('Error de red al eliminar la empresa', err);
@@ -246,29 +248,38 @@ export default function Empresas() {
                 {empresas.map((emp) => (
                   <tr key={emp.nit}>
                     <td style={{ fontWeight: '700' }}>{emp.nit}</td>
-                    <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>{emp.nombre}</td>
+                    <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>
+                      {emp.nombre}
+                      {emp.es_propio && <OwnBadge />}
+                    </td>
                     <td>{emp.direccion}</td>
                     <td>{emp.telefono}</td>
                     {isAdm && (
                       <td style={{ textAlign: 'right' }}>
-                        <div className="action-buttons" style={{ justifyContent: 'flex-end' }}>
-                          <button
-                            onClick={() => openEditModal(emp)}
-                            className="btn btn-outline btn-sm"
-                            style={{ padding: '0.35rem 0.6rem' }}
-                            title="Editar"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(emp.nit, emp.nombre)}
-                            className="btn btn-danger btn-sm"
-                            style={{ padding: '0.35rem 0.6rem' }}
-                            title="Eliminar"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                        {emp.puede_editar ? (
+                          <div className="action-buttons" style={{ justifyContent: 'flex-end' }}>
+                            <button
+                              onClick={() => openEditModal(emp)}
+                              className="btn btn-outline btn-sm"
+                              style={{ padding: '0.35rem 0.6rem' }}
+                              title="Editar"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(emp.nit, emp.nombre)}
+                              className="btn btn-danger btn-sm"
+                              style={{ padding: '0.35rem 0.6rem' }}
+                              title="Eliminar"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            Solo lectura
+                          </span>
+                        )}
                       </td>
                     )}
                   </tr>
