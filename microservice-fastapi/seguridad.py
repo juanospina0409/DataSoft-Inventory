@@ -74,8 +74,11 @@ def fetch_products(sesion: str) -> list[ProductoDTO]:
     return [ProductoDTO(**product, empresa_nombre=product['empresa_detalle']['nombre']) for product in response.json()]
 
 
-def obtener_auditoria(sesion: str) -> list[dict]:
-    respuesta = _consultar_django('GET', '/api/auditoria/', sesion)
-    if respuesta.status_code != 200:
+def fetch_audit_chain(sesion: str) -> tuple[list[dict], bool]:
+    """Returns the chain and whether it matches the seal that only Django can check."""
+    response = _consultar_django('GET', '/api/auditoria/', sesion)
+    seal = response.headers.get('X-Audit-Seal')
+    # Without the seal there is no way to know, so it is not reported as valid nor as altered
+    if response.status_code != 200 or seal is None:
         raise HTTPException(status_code=503, detail='No se pudo leer el libro de auditoría.')
-    return respuesta.json()
+    return response.json(), seal == 'valid'

@@ -6,6 +6,9 @@ from pydantic import BaseModel
 
 HASH_INICIAL = '0'
 
+# Action that Django records when the chain does not match its seal
+SEAL_ALERT = 'ALERTA_SELLO'
+
 
 class Bloque(BaseModel):
     index: int

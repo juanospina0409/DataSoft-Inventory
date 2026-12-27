@@ -4,6 +4,7 @@ import Layout from '../components/Layout';
 import { AlertCircle, CheckCircle2, RotateCcw } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
+const MAX_HOURS_WITHOUT_BACKUP = 48;
 
 function llamar(ruta, method = 'GET') {
   return fetch(`${DJANGO_URL}/api/copias/${ruta}`, {
@@ -15,8 +16,16 @@ function llamar(ruta, method = 'GET') {
 const formatearFecha = (fecha) =>
   new Date(fecha).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' });
 
+/** Date of the last daily backup, only if it is too old. The list comes newest first. */
+function findOverdueBackup(backups) {
+  const last = backups.find((backup) => backup.tipo === 'Diaria');
+  const hours = last ? (Date.now() - new Date(last.creada)) / 3_600_000 : 0;
+  return hours > MAX_HOURS_WITHOUT_BACKUP ? last.creada : null;
+}
+
 export default function Copias() {
   const [copias, setCopias] = useState([]);
+  const [overdueSince, setOverdueSince] = useState(null);
   const [loading, setLoading] = useState(true);
   const [restaurando, setRestaurando] = useState(null);
   const [estado, setEstado] = useState(null); // { tipo: 'success' | 'danger', msg: '' }
@@ -25,8 +34,12 @@ export default function Copias() {
     try {
       const res = await llamar('');
       const data = await res.json();
-      if (res.ok) setCopias(data);
-      else setEstado({ tipo: 'danger', msg: data.detail || 'No se pudieron cargar las copias' });
+      if (res.ok) {
+        setCopias(data);
+        setOverdueSince(findOverdueBackup(data));
+      } else {
+        setEstado({ tipo: 'danger', msg: data.detail || 'No se pudieron cargar las copias' });
+      }
     } catch (err) {
       console.error(err);
       setEstado({ tipo: 'danger', msg: 'Error de conexión con el backend' });
@@ -87,6 +100,17 @@ export default function Copias() {
           </p>
         </div>
       </div>
+
+      {overdueSince && (
+        <div className="alert alert-danger">
+          <AlertCircle size={18} />
+          <span>
+            La última copia diaria se hizo el {formatearFecha(overdueSince)}, hace más de{' '}
+            {MAX_HOURS_WITHOUT_BACKUP} horas. Revisa en GitHub Actions que la tarea «Copia de
+            seguridad diaria» siga activa.
+          </span>
+        </div>
+      )}
 
       {estado && (
         <div className={`alert alert-${estado.tipo}`}>

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import requests
-from domain.auditoria import calcular_hash
+from domain.auditoria import SEAL_ALERT, calcular_hash
 from fastapi.testclient import TestClient
 from main import app
 from pdf_report import _format_precios, _format_rich_text, build_pdf_buffer
@@ -49,6 +49,7 @@ def django(monkeypatch):
         request_ids=[],
         respuesta_uso=(200, {'restantes': 3}),
         bloques=crear_cadena(3),
+        audit_headers={'X-Audit-Seal': 'valid'},
         products=(200, [product()]),
     )
 
@@ -59,7 +60,7 @@ def django(monkeypatch):
         if url.endswith('/api/auth/me/'):
             return SimpleNamespace(status_code=200)
         if url.endswith('/api/auditoria/'):
-            return SimpleNamespace(status_code=200, json=lambda: estado.bloques)
+            return SimpleNamespace(status_code=200, json=lambda: estado.bloques, headers=estado.audit_headers)
         if url.endswith('/api/productos/'):
             status_code, products = estado.products
             return SimpleNamespace(status_code=status_code, json=lambda: products)
@@ -179,6 +180,22 @@ def test_verifica_la_cadena_que_escribe_django(django):
 
     django.bloques[1]['details'] = 'alterado'
     assert client.get('/api/micro/blockchain/ledger').json()['is_valid'] is False
+
+
+def test_a_valid_chain_with_an_invalid_seal_is_not_valid(django):
+    django.audit_headers = {'X-Audit-Seal': 'invalid'}
+    assert client.get('/api/micro/blockchain/ledger').json()['is_valid'] is False
+
+
+def test_without_a_seal_the_chain_is_reported_as_unverified(django):
+    django.audit_headers = {}
+    assert client.get('/api/micro/blockchain/ledger').status_code == 503
+
+
+def test_counts_the_alerts_of_the_whole_chain(django):
+    assert client.get('/api/micro/blockchain/ledger').json()['alerts'] == 0
+    django.bloques[1]['action'] = SEAL_ALERT
+    assert client.get('/api/micro/blockchain/ledger').json()['alerts'] == 1
 
 
 def test_muestra_los_bloques_recientes_pero_verifica_todos(django):

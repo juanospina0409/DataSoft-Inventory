@@ -56,7 +56,7 @@ datasoft-inventory/
 | **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa` y `Producto`) y sus reglas de validación, usando **Pydantic**. Django las aplica al crear y editar. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
 | **`backend-django/`** | API REST desarrollada con **Django 6 + Django REST Framework**. Gestiona autenticación con tokens, CRUD de empresas y productos, y persistencia en **PostgreSQL**. Consume `domain-package` a través del `sys.path`. |
 | **`microservice-fastapi/`** | Microservicio independiente con **FastAPI**. Proporciona: generación de **reportes PDF** (ReportLab), envío de **emails con adjuntos** (Brevo REST API), sugerencias con **IA Generativa** (Gemini API), y la **verificación del libro de auditoría criptográfico** (Blockchain simplificada con SHA-256). |
-| **`frontend-nextjs/`** | Interfaz de usuario con **Next.js 14 + React 18**. Incluye páginas para login, gestión de empresas, productos, vista de inventario con descarga/envío de PDF, y un copiloto de IA. Usa **Lucide React** para iconografía. |
+| **`frontend-nextjs/`** | Interfaz de usuario con **Next.js 16 + React 19**. Incluye páginas para login, gestión de empresas, productos, vista de inventario con descarga/envío de PDF, y un copiloto de IA. Usa **Lucide React** para iconografía. |
 
 ---
 
@@ -64,12 +64,13 @@ datasoft-inventory/
 
 | Capa | Tecnología |
 |---|---|
-| Frontend | Next.js 14, React 18, Lucide React |
+| Frontend | Next.js 16, React 19, Lucide React |
 | Backend API | Django 6, Django REST Framework, Token Auth |
 | Microservicio | FastAPI, Uvicorn, ReportLab, Gemini AI |
 | Dominio | Python, Pydantic v2, Poetry |
 | Base de Datos | PostgreSQL 16 + pgvector (Docker) |
-| Infraestructura | Docker Compose |
+| Entorno local | Docker Compose |
+| Producción | Vercel (frontend), Render (Django y FastAPI) y Neon (PostgreSQL) |
 | Email | Brevo REST API |
 | IA Generativa | Google Gemini 2.5 Flash |
 | Auditoría | Blockchain simplificada (SHA-256) |
@@ -260,10 +261,7 @@ npm run dev
 | `GET/PUT/DELETE` | `/api/empresas/{nit}/` | Detalle / Editar / Eliminar empresa |
 | `GET/POST` | `/api/productos/` | Listar / Crear productos |
 | `GET/PUT/DELETE` | `/api/productos/{id}/` | Detalle / Editar / Eliminar producto |
-| `POST` | `/api/copias/diaria/` | Crear la copia de hoy, si no existe |
 | `GET` | `/api/auditoria/` | Cadena de auditoría completa |
-| `GET` | `/api/copias/` | Listar copias (cuenta principal) |
-| `POST` | `/api/copias/{id}/restaurar/` | Restaurar una copia (cuenta principal) |
 
 ### Microservicio FastAPI (`http://127.0.0.1:8001`)
 
@@ -290,7 +288,6 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 
 - **CRUD de Empresas y Productos** con control de acceso por roles.
 - **Autenticación con tokens** que vencen a los 7 días, contraseñas encriptadas y límite de intentos por IP.
-- **Copias de seguridad diarias** de empresas y productos. Se conservan las últimas 14, y la cuenta principal las restaura desde la página **Copias**.
 - **Roles de usuario**, disponibles en el registro público:
   - `Externo`: solo lectura.
   - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti".
@@ -298,7 +295,7 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.
 - **Copiloto de IA** que sugiere descripciones de productos usando Google Gemini.
-- **Libro de auditoría criptográfico (Blockchain)**: Django registra cada cambio en la base de datos y FastAPI verifica la cadena.
+- **Libro de auditoría criptográfico (Blockchain)**: Django registra cada cambio, con el ID de quien lo hizo, y FastAPI verifica la cadena. El último bloque lleva un sello firmado con `DJANGO_SECRET_KEY`: si alguien modifica la cadena fuera de la aplicación, la página lo indica y queda un bloque `ALERTA_SELLO`. Cambiar esa clave también genera uno.
 - **Capa de dominio independiente** gestionada con Poetry, siguiendo Clean Architecture.
 - **PostgreSQL con pgvector** preparado para búsquedas semánticas con embeddings.
 

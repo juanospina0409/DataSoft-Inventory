@@ -181,3 +181,18 @@ class BloqueAuditoriaModel(models.Model):
 
     def __str__(self):
         return f'#{self.index} {self.action}'
+
+
+class AuditSealModel(models.Model):
+    """Single row with the last block, signed. Without it, deleting the most recent blocks or
+    rewriting the whole chain with valid hashes would go unnoticed."""
+
+    index = models.PositiveIntegerField()
+    hash = models.CharField(max_length=64)
+    signature = models.CharField(max_length=64)
+
+    class Meta:
+        db_table = 'audit_seal'
+
+    def __str__(self):
+        return f'Sello en el bloque #{self.index}'
