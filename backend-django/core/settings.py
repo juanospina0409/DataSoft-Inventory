@@ -201,7 +201,7 @@ REST_FRAMEWORK = {
 DIAS_SESION = env.int('DIAS_SESION', default=7)
 
 # URL del Microservicio FastAPI para consumo interno
-FASTAPI_SERVICE_URL = env('FASTAPI_SERVICE_URL', default='https://microservice-fastapi.onrender.com')
+FASTAPI_SERVICE_URL = env('FASTAPI_SERVICE_URL')
 
 # Clave compartida con FastAPI. Sin ella, la IA y el envío de correos quedan desactivados
 INTERNAL_API_KEY = env('INTERNAL_API_KEY', default='')

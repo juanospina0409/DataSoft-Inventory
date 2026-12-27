@@ -6,8 +6,9 @@ services:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
+      PGPORT: ${DB_PORT} # Puerto en el que escucha PostgreSQL
     ports:
-      - "5432:5432"
+      - "${DB_PORT}:${DB_PORT}"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,13 +22,24 @@ services:
       context: .
       dockerfile: backend-django/Dockerfile
     container_name: datasoft_backend
-    command: sh -c "python manage.py migrate --noinput && python init_db.py && python manage.py runserver 0.0.0.0:8000"
+    # Solo la base local (db) se prepara al arrancar. Con cualquier otro DB_HOST, como el
+    # de producción, no se aplican migraciones ni se crean tablas o usuarios
+    command:
+      - sh
+      - -c
+      - |
+        if [ "$$DB_HOST" = db ]; then
+          python manage.py migrate --noinput && python init_db.py || exit 1
+        else
+          echo "AVISO: base de datos externa. Se omiten las migraciones y init_db.py; lo que guardes en la app sí se escribe en ella."
+        fi
+        exec python manage.py runserver 0.0.0.0:8000
     env_file:
       - .env
     environment:
-      DB_HOST: db
-      DB_PORT: "5432"
-      FASTAPI_SERVICE_URL: http://fastapi:8001
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      FASTAPI_SERVICE_URL: ${FASTAPI_SERVICE_URL}
       PYTHONPATH: /domain-package
     ports:
       - "8000:8000"
@@ -47,7 +59,7 @@ services:
     env_file:
       - .env
     environment:
-      BACKEND_URL: http://backend:8000
+      BACKEND_URL: ${BACKEND_URL}
       PYTHONPATH: /domain-package
       PYTHONUNBUFFERED: "1"
     ports:
