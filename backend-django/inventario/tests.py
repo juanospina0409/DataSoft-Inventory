@@ -9,15 +9,18 @@ from core.request_logging import JSONFormatter
 from django.apps import apps
 from django.conf import settings
 from django.core.cache import cache
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
-from domain.auditoria import Bloque, cadena_es_valida
+from domain.auditoria import SEAL_ALERT, Bloque, cadena_es_valida, calcular_hash
 from init_db import setup_users
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .copias import crear_copia
+from .copias import crear_copia, restaurar
 from .models import (
+    AuditSealModel,
     BloqueAuditoriaModel,
     CopiaSeguridadModel,
     EmpresaModel,
@@ -530,6 +533,42 @@ class CopiasDeSeguridadTests(ApiTestCase):
         self.assertEqual(self.restaurar(), ['P-1'])
         self.assertEqual(ProductoModel.objects.get().nombre, 'Otro')
 
+    def test_two_products_that_swapped_codes_recover_theirs(self):
+        other = ProductoModel.objects.create(codigo='P-2', nombre='Otro', empresa=self.empresa)
+        self.diaria()
+        ProductoModel.objects.filter(pk=self.producto.pk).update(codigo='temporal')
+        ProductoModel.objects.filter(pk=other.pk).update(codigo='P-1')
+        ProductoModel.objects.filter(pk=self.producto.pk).update(codigo='P-2')
+        self.assertEqual(self.restaurar(), [])
+        self.assertEqual(
+            dict(ProductoModel.objects.values_list('pk', 'codigo')), {self.producto.pk: 'P-1', other.pk: 'P-2'}
+        )
+
+    def test_a_skipped_product_can_block_another_one(self):
+        other = ProductoModel.objects.create(codigo='P-2', nombre='Otro', empresa=self.empresa)
+        self.diaria()
+        other.delete()
+        ProductoModel.objects.filter(pk=self.producto.pk).update(codigo='P-2')
+        ProductoModel.objects.create(codigo='P-1', nombre='Nuevo', empresa=self.empresa)
+        self.assertEqual(sorted(self.restaurar()), ['P-1', 'P-2'])
+        self.assertEqual(
+            set(ProductoModel.objects.values_list('codigo', 'nombre')), {('P-1', 'Nuevo'), ('P-2', 'Portátil')}
+        )
+
+    def test_the_number_of_queries_does_not_grow_with_the_inventory(self):
+        def count_queries():
+            CopiaSeguridadModel.objects.all().delete()
+            copia = crear_copia('diaria')
+            with CaptureQueriesContext(connection) as queries:
+                restaurar(copia, self.ana)
+            return len(queries)
+
+        few = count_queries()
+        ProductoModel.objects.bulk_create(
+            ProductoModel(codigo=f'M-{n}', nombre='n', precios={'USD': n}, empresa=self.empresa) for n in range(300)
+        )
+        self.assertLessEqual(count_queries(), few)
+
     def test_restaura_aunque_ya_no_exista_quien_lo_creo(self):
         self.diaria()
         EmpresaModel.objects.all().delete()
@@ -669,7 +708,10 @@ class AuditoriaTests(ApiTestCase):
                 'ELIMINAR_EMPRESA',
             ],
         )
-        self.assertEqual(cadena[2].details, "Producto Código P-1, Nombre 'Portátil', Empresa NIT 900-1")
+        admin = UsuarioModel.objects.get(correo='admin@datatest.com')
+        self.assertEqual(
+            cadena[2].details, f"Producto Código P-1, Nombre 'Portátil', Empresa NIT 900-1 (usuario #{admin.pk})"
+        )
         self.assertTrue(cadena_es_valida(cadena))
 
         BloqueAuditoriaModel.objects.filter(index=3).update(details='alterado')
@@ -680,6 +722,59 @@ class AuditoriaTests(ApiTestCase):
             self.client.post('/api/empresas/', {**EMPRESA, 'nit': nit}, format='json')
         BloqueAuditoriaModel.objects.filter(index=2).delete()
         self.assertFalse(cadena_es_valida(self.cadena()))
+
+    def create_companies(self, *nits):
+        for nit in nits:
+            response = self.client.post('/api/empresas/', {**EMPRESA, 'nit': nit}, format='json')
+            self.assertEqual(response.status_code, 201)
+
+    def seal(self):
+        return self.client.get('/api/auditoria/').headers['X-Audit-Seal']
+
+    def test_the_seal_is_valid_from_the_start_and_after_each_change(self):
+        self.assertEqual(self.seal(), 'valid')
+        self.create_companies('1', '2')
+        self.assertEqual(self.seal(), 'valid')
+        self.assertNotIn(SEAL_ALERT, [block.action for block in self.cadena()])
+
+    def test_deleting_the_last_blocks_is_detected_and_stays_on_record(self):
+        self.create_companies('1', '2', '3')
+        BloqueAuditoriaModel.objects.filter(index__gte=2).delete()
+        self.assertTrue(cadena_es_valida(self.cadena()))  # The hashes alone do not reveal it
+        self.assertEqual(self.seal(), 'invalid')
+
+        self.create_companies('4')
+        self.assertEqual(self.seal(), 'valid')
+        self.assertEqual(
+            [block.action for block in self.cadena()], ['GENESIS', 'CREAR_EMPRESA', SEAL_ALERT, 'CREAR_EMPRESA']
+        )
+        self.assertTrue(cadena_es_valida(self.cadena()))
+
+    def test_a_chain_rewritten_with_valid_hashes_is_detected(self):
+        self.create_companies('1')
+        block = BloqueAuditoriaModel.objects.get(index=1)
+        block.details = 'Otra cosa'
+        block.hash = calcular_hash(1, block.timestamp, block.action, block.details, block.previous_hash)
+        block.save()
+        # Even if the seal is also updated: without the key it cannot be signed
+        AuditSealModel.objects.update(hash=block.hash)
+        self.assertTrue(cadena_es_valida(self.cadena()))
+        self.assertEqual(self.seal(), 'invalid')
+
+    def test_deleting_the_seal_or_the_whole_chain_is_detected(self):
+        for model in (AuditSealModel, BloqueAuditoriaModel):
+            with self.subTest(model=model.__name__):
+                self.create_companies(f'{model.__name__}-1')
+                model.objects.all().delete()
+                self.assertEqual(self.seal(), 'invalid')
+                self.create_companies(f'{model.__name__}-2')
+                self.assertEqual(self.cadena()[-2].action, SEAL_ALERT)
+
+    def test_the_migration_seals_the_existing_chain(self):
+        self.create_companies('1')
+        AuditSealModel.objects.all().delete()
+        import_module('inventario.migrations.0009_audit_seal').seal_existing_chain(apps, None)
+        self.assertEqual(self.seal(), 'valid')
 
     def test_no_registra_lo_que_se_rechaza_ni_acepta_registros_externos(self):
         self.client.post('/api/empresas/', {**EMPRESA, 'nombre': 'D'}, format='json')

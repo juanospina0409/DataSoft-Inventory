@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from clients import brevo, gemini
-from domain.auditoria import Bloque, cadena_es_valida
+from domain.auditoria import SEAL_ALERT, Bloque, cadena_es_valida
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pdf_report import build_pdf_buffer
 from request_logging import assign_request_id, configure_logging, logger
 from schemas import AISuggestDTO, EmailSendDTO
-from seguridad import Sesion, consumir_uso, fetch_products, obtener_auditoria
+from seguridad import Sesion, consumir_uso, fetch_audit_chain, fetch_products
 from service_errors import ServiceError, require_setting
 
 configure_logging()
@@ -99,9 +99,11 @@ def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
 @app.get('/api/micro/blockchain/ledger')
 def get_blockchain_ledger(sesion: Sesion):
     """Verifica la cadena completa que escribe Django y devuelve los bloques más recientes."""
-    cadena = [Bloque(**bloque) for bloque in obtener_auditoria(sesion)]
+    bloques, sealed = fetch_audit_chain(sesion)
+    cadena = [Bloque(**bloque) for bloque in bloques]
     return {
         'chain': cadena[-BLOQUES_VISIBLES:],
-        'is_valid': cadena_es_valida(cadena),
+        'is_valid': sealed and cadena_es_valida(cadena),
         'length': len(cadena),
+        'alerts': sum(bloque.action == SEAL_ALERT for bloque in cadena),
     }

@@ -4,6 +4,7 @@ import Layout from '../components/Layout';
 import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
 import {
   AlertCircle,
+  AlertTriangle,
   Cpu,
   ShieldCheck,
   ShieldAlert,
@@ -12,9 +13,33 @@ import {
   Layers,
 } from 'lucide-react';
 
+const LEDGER_STATUS = {
+  checking: { color: '148, 163, 184', Icon: RefreshCw, text: 'Verificando la cadena...' },
+  unverified: {
+    color: '245, 158, 11',
+    Icon: AlertTriangle,
+    text: 'No se pudo verificar la cadena. Intenta de nuevo en un momento.',
+  },
+  valid: {
+    color: '16, 185, 129',
+    Icon: ShieldCheck,
+    text: 'Cadena íntegra: coincide con sus hashes y con su sello.',
+  },
+  alerted: {
+    color: '245, 158, 11',
+    Icon: AlertTriangle,
+    text: 'La cadena coincide, pero su historial registra modificaciones hechas fuera de la aplicación. Busca los bloques ALERTA_SELLO.',
+  },
+  altered: {
+    color: '239, 68, 68',
+    Icon: ShieldAlert,
+    text: '¡Advertencia! La cadena fue modificada fuera de la aplicación.',
+  },
+};
+
 export default function Copiloto() {
-  const [ledger, setLedger] = useState({ chain: [], is_valid: true, length: 0 });
-  const [loadingLedger, setLoadingLedger] = useState(true);
+  const [ledger, setLedger] = useState({ chain: [], length: 0 });
+  const [ledgerStatus, setLedgerStatus] = useState('checking'); // Key of LEDGER_STATUS
 
   // AI Playground State
   const [aiName, setAiName] = useState('');
@@ -25,17 +50,17 @@ export default function Copiloto() {
   const [aiLoading, setAiLoading] = useState(false);
 
   const fetchLedger = useCallback(async () => {
-    setLoadingLedger(true);
+    setLedgerStatus('checking');
     try {
       const res = await llamarMicroservicio('/api/micro/blockchain/ledger');
-      if (res.ok) {
-        const data = await res.json();
-        setLedger(data);
-      }
+      if (!res.ok) throw new Error(`Ledger responded ${res.status}`);
+      const data = await res.json();
+      setLedger(data);
+      if (!data.is_valid) setLedgerStatus('altered');
+      else setLedgerStatus(data.alerts > 0 ? 'alerted' : 'valid');
     } catch (err) {
       console.error('Error fetching blockchain ledger:', err);
-    } finally {
-      setLoadingLedger(false);
+      setLedgerStatus('unverified');
     }
   }, []);
 
@@ -73,6 +98,8 @@ export default function Copiloto() {
       setAiLoading(false);
     }
   };
+
+  const { color: statusColor, Icon: StatusIcon, text: statusText } = LEDGER_STATUS[ledgerStatus];
 
   return (
     <Layout>
@@ -238,8 +265,8 @@ export default function Copiloto() {
               }}
             >
               Cada creación, edición o eliminación de empresas y productos queda registrada en la
-              base de datos. Los bloques están enlazados con hashes SHA-256, y FastAPI verifica la
-              cadena completa cada vez que se abre esta página.
+              base de datos. Los bloques están enlazados con hashes SHA-256 y el último lleva un
+              sello firmado. FastAPI verifica la cadena completa cada vez que se abre esta página.
             </p>
 
             <div
@@ -248,42 +275,26 @@ export default function Copiloto() {
                 alignItems: 'center',
                 gap: '0.75rem',
                 padding: '0.75rem 1rem',
-                background: ledger.is_valid ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                border: `1px solid ${ledger.is_valid ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`,
+                background: `rgba(${statusColor}, 0.1)`,
+                border: `1px solid rgba(${statusColor}, 0.2)`,
                 borderRadius: '0.75rem',
-                color: ledger.is_valid ? '#34d399' : '#f87171',
+                color: `rgb(${statusColor})`,
                 fontSize: '0.9rem',
                 fontWeight: '600',
               }}
             >
-              {ledger.is_valid ? (
-                <>
-                  <ShieldCheck size={20} />
-                  <span>Cadena Integra & Verificada (100% Segura)</span>
-                </>
-              ) : (
-                <>
-                  <ShieldAlert size={20} />
-                  <span>¡Advertencia! Cadena corrupta o alterada.</span>
-                </>
-              )}
+              <StatusIcon size={20} style={{ flexShrink: 0 }} />
+              <span>{statusText}</span>
             </div>
 
             <div
               style={{
-                display: 'flex',
-                justifyContent: 'space-between',
                 marginTop: '1rem',
                 fontSize: '0.85rem',
                 color: 'var(--text-muted)',
               }}
             >
-              <span>
-                Total Bloques: <strong>{ledger.length}</strong>
-              </span>
-              <span>
-                Estado: <strong>Operativo</strong>
-              </span>
+              Total Bloques: <strong>{ledger.length}</strong>
             </div>
           </div>
 
@@ -300,7 +311,7 @@ export default function Copiloto() {
               Historial de Bloques
             </h3>
 
-            {loadingLedger ? (
+            {ledgerStatus === 'checking' ? (
               <div
                 style={{
                   color: 'var(--text-muted)',

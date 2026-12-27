@@ -33,19 +33,19 @@ class AuditoriaMixin:
     def perform_create(self, serializer):
         with transaction.atomic():
             instance = serializer.save(creado_por=self.request.user)
-            registrar(f'CREAR_{self.nombre_auditoria}', self.describir(instance))
+            registrar(f'CREAR_{self.nombre_auditoria}', self.describir(instance), self.request.user)
 
     def perform_update(self, serializer):
         with transaction.atomic():
             instance = serializer.save()
-            registrar(f'EDITAR_{self.nombre_auditoria}', self.describir(instance))
+            registrar(f'EDITAR_{self.nombre_auditoria}', self.describir(instance), self.request.user)
 
     def perform_destroy(self, instance):
         with transaction.atomic():
             descripcion = self.describir(instance)
             instance.delete()
             # Siempre al final: si unos registraran antes y otros después, podrían bloquearse entre sí
-            registrar(f'ELIMINAR_{self.nombre_auditoria}', descripcion)
+            registrar(f'ELIMINAR_{self.nombre_auditoria}', descripcion, self.request.user)
 
 
 # ==========================================

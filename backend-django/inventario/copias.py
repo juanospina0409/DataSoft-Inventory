@@ -1,8 +1,11 @@
 """Copias de seguridad de empresas y productos, guardadas en una tabla aparte."""
 
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
+from django.db.models import CharField, Value
+from django.db.models.functions import Cast, Concat
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -35,10 +38,11 @@ def crear_copia(tipo):
     Si el inventario está vacío no guarda nada: así, tras un borrado total, las copias
     vacías no van desplazando a las buenas.
     """
-    # Una sola transacción para que los productos correspondan a las mismas empresas
     with transaction.atomic():
         empresas = list(EmpresaModel.objects.values(*CAMPOS_EMPRESA))
-        productos = list(ProductoModel.objects.values(*CAMPOS_PRODUCTO))
+        # Leaves out products of a company created between the two queries: they could not be restored
+        nits = [empresa['nit'] for empresa in empresas]
+        productos = list(ProductoModel.objects.filter(empresa_id__in=nits).values(*CAMPOS_PRODUCTO))
         if not empresas:
             return None
         copia = CopiaSeguridadModel.objects.create(
@@ -54,7 +58,32 @@ def crear_copia(tipo):
     return copia
 
 
-def restaurar(copia):
+def _separate_taken_codes(products):
+    """Splits the products of a copy into those that can be restored and the codes that cannot,
+    because a product that is not being restored uses them now."""
+    current_codes = dict(ProductoModel.objects.values_list('pk', 'codigo'))
+    restorable = {product['id']: product for product in products}
+    skipped = []
+    while True:
+        taken = {code for pk, code in current_codes.items() if pk not in restorable}
+        conflicts = [pk for pk, product in restorable.items() if product['codigo'] in taken]
+        if not conflicts:
+            return list(restorable.values()), skipped
+        # A skipped product keeps its current code, which may in turn block another one
+        skipped += [restorable.pop(pk)['codigo'] for pk in conflicts]
+
+
+def _upsert(model, key, rows):
+    model.objects.bulk_create(
+        [model(**row) for row in rows],
+        batch_size=500,
+        update_conflicts=True,
+        unique_fields=[key],
+        update_fields=[field.name for field in model._meta.concrete_fields if not field.primary_key],
+    )
+
+
+def restaurar(copia, actor):
     """Recupera lo eliminado y devuelve lo modificado a como estaba en la copia.
 
     No borra lo que se creó después. Devuelve los códigos de los productos omitidos porque
@@ -68,18 +97,16 @@ def restaurar(copia):
             creador = datos['creado_por_id']
             return {**datos, 'creado_por_id': creador if creador in usuarios else None}
 
-        for datos in map(sin_creador_eliminado, copia.empresas):
-            EmpresaModel.objects.update_or_create(nit=datos.pop('nit'), defaults=datos)
+        # In bulk: one query per record would exceed the server time limit with a few thousand
+        _upsert(EmpresaModel, 'nit', map(sin_creador_eliminado, copia.empresas))
+        productos, omitidos = _separate_taken_codes(copia.productos)
+        # Frees the codes first, in case two products swapped theirs after the copy
+        ProductoModel.objects.filter(pk__in=[producto['id'] for producto in productos]).update(
+            codigo=Concat(Value(f'{uuid4().hex}-'), Cast('pk', CharField()))
+        )
+        _upsert(ProductoModel, 'id', map(sin_creador_eliminado, productos))
 
-        omitidos = []
-        for datos in map(sin_creador_eliminado, copia.productos):
-            pk = datos.pop('id')
-            if ProductoModel.objects.filter(codigo=datos['codigo']).exclude(pk=pk).exists():
-                omitidos.append(datos['codigo'])
-                continue
-            ProductoModel.objects.update_or_create(pk=pk, defaults=datos)
-
-        registrar('RESTAURAR_COPIA', f'Copia de seguridad del {copia.fecha:%d/%m/%Y}')
+        registrar('RESTAURAR_COPIA', f'Copia de seguridad del {copia.fecha:%d/%m/%Y}', actor)
     return omitidos
 
 
@@ -124,5 +151,5 @@ def listar_copias(request):
 @api_view(['POST'])
 @permission_classes([EsCuentaPrincipal])
 def restaurar_copia(request, pk):
-    omitidos = restaurar(get_object_or_404(CopiaSeguridadModel, pk=pk))
+    omitidos = restaurar(get_object_or_404(CopiaSeguridadModel, pk=pk), request.user)
     return Response({'omitidos': omitidos})
