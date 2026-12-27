@@ -1,6 +1,9 @@
 import base64
 import json
+import os
 import re
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -94,6 +97,14 @@ def brevo(monkeypatch):
     monkeypatch.setenv('BREVO_API_KEY', 'clave-de-prueba')
     monkeypatch.setattr(requests, 'post', fake_post)
     return state
+
+
+def test_does_not_start_without_the_django_url():
+    # Empty instead of missing, so that a local .env file does not fill it in
+    environment = {**os.environ, 'BACKEND_URL': ''}
+    process = subprocess.run([sys.executable, '-c', 'import main'], env=environment, capture_output=True, text=True)
+    assert process.returncode != 0
+    assert 'BACKEND_URL is not set' in process.stderr
 
 
 def test_health_check():

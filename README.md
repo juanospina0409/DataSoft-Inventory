@@ -158,8 +158,7 @@ Consulta el archivo [`.env.example`](.env.example) como plantilla:
 | `DB_PORT` | Puerto de la base de datos (por defecto) | `5432` |
 | `ADMIN_PASSWORD` | Contraseña inicial de `admin@datatest.com`. Sin ella, esa cuenta no puede entrar | *(elige una propia)* |
 | `INTERNAL_API_KEY` | Clave compartida entre Django y FastAPI. Sin ella, la IA y el correo quedan desactivados | *(genera una propia)* |
-| `BACKEND_URL` | URL de Django que usa FastAPI para validar sesiones. Sin Docker: `http://127.0.0.1:8000` | `http://backend:8000` |
-| `FASTAPI_SERVICE_URL` | URL de FastAPI que usa Django. Sin Docker: `http://127.0.0.1:8001` | `http://fastapi:8001` |
+| `BACKEND_URL` | URL de Django que usa FastAPI. Sin ella, FastAPI no arranca. Sin Docker: `http://127.0.0.1:8000` | `http://backend:8000` |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para IA) | `tu_api_key_aqui` |
 | `BREVO_API_KEY` | API Key de Brevo (para envío de correos) | `tu_api_key_de_brevo` |
 | `BREVO_SENDER_EMAIL` | Opcional: correo remitente, verificado en Brevo | `reportes@tu-dominio.com` |
@@ -221,7 +220,7 @@ docker compose up
 
 ### Opción 2: Iniciar los 4 procesos en terminales separadas
 
-> Para esta opción, en `.env` usa `DB_HOST=127.0.0.1`, `BACKEND_URL=http://127.0.0.1:8000` y `FASTAPI_SERVICE_URL=http://127.0.0.1:8001`.
+> Para esta opción, en `.env` usa `DB_HOST=127.0.0.1` y `BACKEND_URL=http://127.0.0.1:8000`.
 
 1. **Base de Datos:** (Puerto 5432)
 ```bash

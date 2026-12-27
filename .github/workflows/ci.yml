@@ -57,7 +57,6 @@ jobs:
       DB_USER: ci
       DB_PASSWORD: ci
       DB_HOST: localhost
-      FASTAPI_SERVICE_URL: http://localhost:8001
     defaults:
       run:
         working-directory: backend-django
@@ -181,7 +180,7 @@ jobs:
           docker run --detach --name app --network host --memory "${{ matrix.memoria }}" \
             --env DJANGO_SECRET_KEY=solo-para-el-ci-no-es-una-clave-real-0123456789 \
             --env DB_NAME=ci --env DB_USER=ci --env DB_PASSWORD=ci --env DB_HOST=localhost \
-            --env FASTAPI_SERVICE_URL=http://localhost:8001 \
+            --env BACKEND_URL=http://localhost:8000 \
             app
           for _ in $(seq 60); do
             if curl --fail --silent --max-time 10 --output /dev/null "$URL"; then

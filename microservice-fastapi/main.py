@@ -20,6 +20,10 @@ ENV_PATH = Path(__file__).resolve().parent.parent / '.env'
 if load_dotenv(ENV_PATH):
     logger.info('Loaded .env file from %s', ENV_PATH)
 
+# Every protected route needs Django: without its URL it is better not to start, so that
+# the hosting keeps the previous version running
+require_setting('BACKEND_URL')
+
 app = FastAPI(title='Microservicio de Reportes e Integración', version='1.0.0')
 
 # Added before CORS so that unexpected errors also carry the CORS headers and the browser can read them
