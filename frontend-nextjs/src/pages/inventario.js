@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
+import PriceList from '../components/PriceList';
 import { llamarMicroservicio } from '../lib/microservicio';
+import { validPrices } from '../lib/prices';
 import {
   ClipboardList,
   Download,
@@ -56,7 +58,7 @@ export default function Inventario() {
       codigo: p.codigo,
       nombre: p.nombre,
       caracteristicas: p.caracteristicas,
-      precios: p.precios,
+      precios: validPrices(p.precios),
       cantidad: p.cantidad,
       empresa_nombre: p.empresa_detalle ? p.empresa_detalle.nombre : p.empresa,
     }));
@@ -112,7 +114,8 @@ export default function Inventario() {
       } else {
         setEmailStatus({
           type: 'error',
-          msg: data.detail || 'Error al enviar el correo',
+          // FastAPI reports validation errors as a list, which React cannot render
+          msg: typeof data.detail === 'string' ? data.detail : 'Error al enviar el correo',
         });
       }
     } catch (err) {
@@ -340,12 +343,7 @@ export default function Inventario() {
                           </td>
                           <td>{prod.caracteristicas}</td>
                           <td>
-                            {Object.entries(prod.precios).map(([moneda, valor]) => (
-                              <span key={moneda} className="price-badge">
-                                {moneda === 'USD' ? '$' : moneda === 'EUR' ? '€' : '$'}{' '}
-                                {valor.toLocaleString()} {moneda}
-                              </span>
-                            ))}
+                            <PriceList prices={prod.precios} />
                           </td>
                           <td style={{ fontWeight: '600' }}>{prod.cantidad}</td>
                         </tr>

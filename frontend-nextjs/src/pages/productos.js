@@ -2,7 +2,10 @@ import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
 import OwnBadge from '../components/OwnBadge';
+import PriceList from '../components/PriceList';
+import { apiErrorMessage } from '../lib/apiErrors';
 import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
+import { validPrices } from '../lib/prices';
 import { Box, Plus, Edit2, Trash2, X, AlertCircle, Sparkles } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -96,6 +99,7 @@ export default function Productos() {
   };
 
   const openEditModal = (prod) => {
+    const prices = validPrices(prod.precios);
     setModalMode('edit');
     setFormData({
       id: prod.id,
@@ -103,9 +107,9 @@ export default function Productos() {
       nombre: prod.nombre,
       caracteristicas: prod.caracteristicas,
       empresa: prod.empresa,
-      precioUSD: prod.precios.USD || '',
-      precioCOP: prod.precios.COP || '',
-      precioEUR: prod.precios.EUR || '',
+      precioUSD: prices.USD ?? '',
+      precioCOP: prices.COP ?? '',
+      precioEUR: prices.EUR ?? '',
       cantidad: prod.cantidad || 0,
     });
     setFormError('');
@@ -172,9 +176,9 @@ export default function Productos() {
 
     // Estructurar el diccionario de precios
     const precios = {};
-    if (formData.precioUSD) precios.USD = parseFloat(formData.precioUSD);
-    if (formData.precioCOP) precios.COP = parseFloat(formData.precioCOP);
-    if (formData.precioEUR) precios.EUR = parseFloat(formData.precioEUR);
+    if (formData.precioUSD !== '') precios.USD = parseFloat(formData.precioUSD);
+    if (formData.precioCOP !== '') precios.COP = parseFloat(formData.precioCOP);
+    if (formData.precioEUR !== '') precios.EUR = parseFloat(formData.precioEUR);
 
     if (Object.keys(precios).length === 0) {
       setFormError('Debe ingresar al menos un precio en alguna moneda');
@@ -211,10 +215,8 @@ export default function Productos() {
         setIsModalOpen(false);
         fetchData();
       } else {
-        const data = await res.json();
-        setFormError(
-          data.error || 'Error al guardar el producto. Verifique que el código sea único.'
-        );
+        const data = await res.json().catch(() => ({}));
+        setFormError(apiErrorMessage(data, 'Error al guardar el producto.'));
       }
     } catch (err) {
       setFormError('Error de red al guardar el producto', err);
@@ -401,12 +403,7 @@ export default function Productos() {
                       {prod.caracteristicas}
                     </td>
                     <td>
-                      {Object.entries(prod.precios).map(([moneda, valor]) => (
-                        <span key={moneda} className="price-badge">
-                          {moneda === 'USD' ? '$' : moneda === 'EUR' ? '€' : '$'}{' '}
-                          {valor.toLocaleString()} {moneda}
-                        </span>
-                      ))}
+                      <PriceList prices={prod.precios} />
                     </td>
                     <td style={{ fontWeight: '600' }}>{prod.cantidad}</td>
                     {isAdm && (
@@ -581,6 +578,7 @@ export default function Productos() {
                     id="precioUSD"
                     name="precioUSD"
                     type="number"
+                    min="0"
                     step="0.01"
                     className="form-control"
                     value={formData.precioUSD}
@@ -596,6 +594,7 @@ export default function Productos() {
                     id="precioCOP"
                     name="precioCOP"
                     type="number"
+                    min="0"
                     className="form-control"
                     value={formData.precioCOP}
                     onChange={handleInputChange}
@@ -610,6 +609,7 @@ export default function Productos() {
                     id="precioEUR"
                     name="precioEUR"
                     type="number"
+                    min="0"
                     step="0.01"
                     className="form-control"
                     value={formData.precioEUR}

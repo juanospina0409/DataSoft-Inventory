@@ -53,7 +53,7 @@ datasoft-inventory/
 
 | Carpeta | Responsabilidad |
 |---|---|
-| **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa`, `Producto`, `Usuario`) y sus reglas de validación, usando **Pydantic**. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
+| **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa` y `Producto`) y sus reglas de validación, usando **Pydantic**. Django las aplica al crear y editar. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
 | **`backend-django/`** | API REST desarrollada con **Django 6 + Django REST Framework**. Gestiona autenticación con tokens, CRUD de empresas y productos, y persistencia en **PostgreSQL**. Consume `domain-package` a través del `sys.path`. |
 | **`microservice-fastapi/`** | Microservicio independiente con **FastAPI**. Proporciona: generación de **reportes PDF** (ReportLab), envío de **emails con adjuntos** (Brevo REST API), sugerencias con **IA Generativa** (Gemini API), y la **verificación del libro de auditoría criptográfico** (Blockchain simplificada con SHA-256). |
 | **`frontend-nextjs/`** | Interfaz de usuario con **Next.js 14 + React 18**. Incluye páginas para login, gestión de empresas, productos, vista de inventario con descarga/envío de PDF, y un copiloto de IA. Usa **Lucide React** para iconografía. |
