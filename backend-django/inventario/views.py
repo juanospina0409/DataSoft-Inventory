@@ -1,10 +1,6 @@
 from django.contrib.auth import authenticate
 from django.db import transaction
 from django.http import JsonResponse
-
-# Se importan las entidades Pydantic del paquete de dominio
-from domain.entities import Empresa
-from pydantic import ValidationError as PydanticValidationError
 from rest_framework import status, viewsets
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.exceptions import PermissionDenied
@@ -65,29 +61,6 @@ class EmpresaViewSet(AuditoriaMixin, viewsets.ModelViewSet):
 
     def describir(self, instance):
         return f"Empresa con NIT {instance.nit} y Nombre '{instance.nombre}'"
-
-    def create(self, request, *args, **kwargs):
-        try:
-            # Pydantic validará tipos, formato de correo, etc. automáticamente
-            Empresa(**request.data)
-        except PydanticValidationError as e:
-            return Response(
-                {'error': 'Validación de Dominio fallida', 'detalles': e.errors()},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Si la capa de dominio le dio el visto bueno entonces Django lo guarda
-        return super().create(request, *args, **kwargs)
-
-    def update(self, request, *args, **kwargs):
-        try:
-            Empresa(**request.data)
-        except PydanticValidationError as e:
-            return Response(
-                {'error': 'Validación de Dominio fallida', 'detalles': e.errors()},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        return super().update(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
         # Eliminar una empresa elimina sus productos: no debe llevarse los de otras personas

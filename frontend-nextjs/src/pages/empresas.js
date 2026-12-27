@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
 import OwnBadge from '../components/OwnBadge';
+import { apiErrorMessage } from '../lib/apiErrors';
 import { Building2, Plus, Edit2, Trash2, X, AlertCircle } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -108,21 +109,12 @@ export default function Empresas() {
         body: JSON.stringify(formData),
       });
 
-      const data = await res.json();
-
       if (res.ok) {
         setIsModalOpen(false);
         fetchEmpresas();
       } else {
-        // Mostrar errores detallados devueltos por la validación Pydantic del Dominio
-        if (data.error && data.detalles) {
-          const detailMsg = data.detalles.map((d) => `${d.loc.join('.')}: ${d.msg}`).join(', ');
-          setFormError(`Dominio rechaza datos: ${detailMsg}`);
-        } else {
-          setFormError(
-            data.error || 'Error al guardar la empresa. Verifique que el NIT sea único.'
-          );
-        }
+        const data = await res.json().catch(() => ({}));
+        setFormError(apiErrorMessage(data, 'Error al guardar la empresa.'));
       }
     } catch (err) {
       setFormError('Error de red al guardar la empresa', err);

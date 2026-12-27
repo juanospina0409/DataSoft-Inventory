@@ -220,7 +220,7 @@ class InventarioTests(ApiTestCase):
     def test_el_dominio_rechaza_nombre_de_empresa_corto(self):
         respuesta = self.client.post('/api/empresas/', {**EMPRESA, 'nombre': 'D'}, format='json')
         self.assertEqual(respuesta.status_code, 400)
-        self.assertEqual(respuesta.data['error'], 'Validación de Dominio fallida')
+        self.assertEqual(respuesta.data, {'nombre': ['El nombre debe tener al menos 2 caracteres']})
 
     def test_company_with_dots_in_nit_can_be_edited_and_deleted(self):
         company = {**EMPRESA, 'nit': '900.123.456-1'}
@@ -235,7 +235,73 @@ class InventarioTests(ApiTestCase):
             with self.subTest(nit=nit):
                 response = self.client.post('/api/empresas/', {**EMPRESA, 'nit': nit}, format='json')
                 self.assertEqual(response.status_code, 400)
-                self.assertIn('El NIT debe tener', response.json()['detalles'][0]['msg'])
+                self.assertIn('El NIT debe tener', response.data['nit'][0])
+
+    def test_a_company_can_be_partially_updated(self):
+        self.crear_empresa()
+        response = self.client.patch('/api/empresas/900-1/', {'telefono': '300'}, format='json')
+        self.assertEqual((response.status_code, response.data['telefono']), (200, '300'))
+        self.assertEqual(self.client.patch('/api/empresas/900-1/', {'nombre': 'D'}, format='json').status_code, 400)
+
+    def test_changing_the_nit_does_not_create_a_second_company(self):
+        self.crear_empresa()
+        response = self.client.put('/api/empresas/900-1/', {**EMPRESA, 'nit': '900-2'}, format='json')
+        self.assertEqual((response.status_code, response.data), (400, {'nit': ['El NIT no se puede cambiar.']}))
+        self.assertEqual(EmpresaModel.objects.get().nit, '900-1')
+
+    def test_a_body_that_is_not_an_object_is_a_400(self):
+        for url in ('/api/empresas/', '/api/productos/'):
+            for body in ([1], 'text', 5):
+                with self.subTest(url=url, body=body):
+                    self.assertEqual(self.client.post(url, body, format='json').status_code, 400)
+
+    def test_rejects_prices_that_would_break_the_pages(self):
+        self.crear_empresa()
+        product_url = (
+            f'/api/productos/{self.client.post("/api/productos/", datos_producto(), format="json").data["id"]}/'
+        )
+        invalid = [
+            {'USD': None},
+            {'USD': 'abc'},
+            {'USD': '5'},
+            {'USD': True},
+            {'USD': -1},
+            {'USD': 10**400},
+            {'USD': [1]},
+            {'BTC': 1},
+            {'USD': 1, 'COP': None},
+            {},
+            [1],
+            'text',
+            None,
+        ]
+        for precios in invalid:
+            with self.subTest(precios=precios):
+                product = datos_producto(codigo='P-2', precios=precios)
+                response = self.client.post('/api/productos/', product, format='json')
+                self.assertEqual((response.status_code, list(response.data)), (400, ['precios']))
+                self.assertEqual(self.client.patch(product_url, {'precios': precios}, format='json').status_code, 400)
+
+        without_prices = datos_producto(codigo='P-2')
+        del without_prices['precios']
+        response = self.client.post('/api/productos/', without_prices, format='json')
+        self.assertEqual((response.status_code, list(response.data)), (400, ['precios']))
+        # Infinity is not valid JSON, but Python parses an overflowing number as infinite
+        body = json.dumps(datos_producto(codigo='P-2', precios={'USD': 0})).replace('"USD": 0', '"USD": 1e999')
+        response = self.client.post('/api/productos/', body, content_type='application/json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(ProductoModel.objects.get().precios, {'USD': 350.0, 'COP': 1400000.0})
+
+    def test_accepts_a_price_of_zero(self):
+        self.crear_empresa()
+        response = self.client.post('/api/productos/', datos_producto(precios={'COP': 0}), format='json')
+        self.assertEqual((response.status_code, response.data['precios']), (201, {'COP': 0}))
+
+    def test_a_product_can_be_partially_updated(self):
+        self.crear_empresa()
+        product = self.client.post('/api/productos/', datos_producto(), format='json').data
+        response = self.client.patch(f'/api/productos/{product["id"]}/', {'cantidad': 1}, format='json')
+        self.assertEqual((response.status_code, response.data), (200, {**product, 'cantidad': 1}))
 
     def test_rechaza_cantidad_negativa(self):
         self.crear_empresa()
@@ -248,7 +314,7 @@ class InventarioTests(ApiTestCase):
         self.client.post('/api/productos/', datos_producto(), format='json')
         respuesta = self.client.post('/api/productos/', datos_producto(), format='json')
         self.assertEqual(respuesta.status_code, 400)
-        self.assertIn('codigo', respuesta.data)
+        self.assertEqual(respuesta.data, {'codigo': ['Ya existe un producto con este código.']})
 
 
 LIMITES = {'ia': {'equipo': 2, 'ip': 3, 'total': 5}, 'correo': {'equipo': 1, 'ip': 1, 'total': 1}}

@@ -1,10 +1,24 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.forms.models import model_to_dict
+from domain.entities import Empresa, Producto
+from pydantic import ValidationError as PydanticValidationError
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
 
 from .models import EmpresaModel, ProductoModel, UsuarioModel
 from .permisos import puede_gestionar
+
+
+def check_domain(entity, **data):
+    """Applies the domain rules and reports what they reject as regular field errors."""
+    try:
+        entity(**data)
+    except PydanticValidationError as e:
+        errors = {}
+        for error in e.errors():
+            errors.setdefault(str(error['loc'][0]), []).append(error['msg'])
+        raise serializers.ValidationError(errors)
 
 
 class PropiedadMixin(serializers.Serializer):
@@ -28,9 +42,26 @@ class PropiedadMixin(serializers.Serializer):
 # SERIALIZADOR DE EMPRESA
 # ==========================================
 class EmpresaSerializer(PropiedadMixin, serializers.ModelSerializer):
+    nit = serializers.CharField(
+        max_length=50,
+        validators=[UniqueValidator(EmpresaModel.objects.all(), message='Ya existe una empresa con este NIT.')],
+    )
+
     class Meta:
         model = EmpresaModel
         fields = ['nit', 'nombre', 'direccion', 'telefono', 'es_propio', 'puede_editar']
+
+    def validate_nit(self, nit):
+        # It is the primary key: saving a different one would create a second company
+        if self.instance and nit != self.instance.nit:
+            raise serializers.ValidationError('El NIT no se puede cambiar.')
+        return nit
+
+    def validate(self, attrs):
+        # On a PATCH, the rules apply to the saved record plus the changes
+        saved = model_to_dict(self.instance) if self.instance else {}
+        check_domain(Empresa, **{**saved, **attrs})
+        return attrs
 
 
 # ==========================================
@@ -38,6 +69,10 @@ class EmpresaSerializer(PropiedadMixin, serializers.ModelSerializer):
 # ==========================================
 class ProductoSerializer(PropiedadMixin, serializers.ModelSerializer):
     empresa_detalle = EmpresaSerializer(source='empresa', read_only=True)
+    codigo = serializers.CharField(
+        max_length=100,
+        validators=[UniqueValidator(ProductoModel.objects.all(), message='Ya existe un producto con este código.')],
+    )
 
     class Meta:
         model = ProductoModel
@@ -55,6 +90,13 @@ class ProductoSerializer(PropiedadMixin, serializers.ModelSerializer):
         ]
         # 'empresa' recibe el NIT (ID de la empresa) al crear/actualizar
         # 'empresa_detalle' devuelve el objeto completo al hacer un GET
+
+    def validate(self, attrs):
+        saved = model_to_dict(self.instance or ProductoModel())
+        data = {**saved, **attrs}
+        empresa = attrs.get('empresa')
+        check_domain(Producto, **data, empresa_nit=empresa.nit if empresa else saved['empresa'])
+        return attrs
 
 
 # ==========================================
