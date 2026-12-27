@@ -6,13 +6,14 @@ from typing import Annotated
 import requests
 from fastapi import Depends, Header, HTTPException, Request
 from request_logging import HEADER, logger, request_id
+from schemas import ProductoDTO
 
 LARGO_MAXIMO_EQUIPO = 64
 
 
 def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> requests.Response:
     # Se lee en cada llamada porque main.py carga el .env después de importar este módulo
-    backend = os.getenv('BACKEND_URL', 'https://backend-django-3dq5.onrender.com').rstrip('/')
+    backend = os.getenv('BACKEND_URL').rstrip('/')
     headers = {'Authorization': token, HEADER: request_id.get(), **opciones.pop('headers', {})}
     try:
         # Margen amplio: Render puede tardar en despertar al backend
@@ -63,6 +64,14 @@ def consumir_uso(servicio: str, request: Request, sesion: str) -> int:
         logger.error('Django rejected the use of %s: %s. Check INTERNAL_API_KEY.', servicio, respuesta.status_code)
         raise HTTPException(status_code=503, detail='Esta función no está disponible en este momento.')
     return respuesta.json()['restantes']
+
+
+def fetch_products(sesion: str) -> list[ProductoDTO]:
+    response = _consultar_django('GET', '/api/productos/', sesion)
+    if response.status_code != 200:
+        logger.error('Django responded %s when listing the products', response.status_code)
+        raise HTTPException(status_code=503, detail='No se pudo leer el inventario. Intenta de nuevo en un momento.')
+    return [ProductoDTO(**product, empresa_nombre=product['empresa_detalle']['nombre']) for product in response.json()]
 
 
 def obtener_auditoria(sesion: str) -> list[dict]:

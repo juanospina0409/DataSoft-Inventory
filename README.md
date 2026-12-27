@@ -96,12 +96,15 @@ Copia el ejemplo de entorno y configura tus llaves (`BREVO_API_KEY` y `GEMINI_AP
 cp .env.example .env
 ```
 
-### 2. Levantar la base de datos con Docker
+### 2. Levantar el proyecto con Docker
 
 ```bash
 docker compose up -d
 ```
-> **Nota:** La base de datos se expone en el puerto **5432** del host (`5432:5432` en el contenedor) para evitar conflictos locales.
+
+Con esto quedan listos la base de datos, los usuarios de prueba y los tres servicios. Abre **http://localhost:3000**.
+
+> Los pasos 3 a 5 solo hacen falta si prefieres ejecutar los servicios sin Docker. En ese caso, en lugar del comando anterior sigue primero la nota y el paso 1 de la [Opción 2](#opción-2-iniciar-los-4-procesos-en-terminales-separadas).
 
 ### 3. Configurar el Backend (Django)
 
@@ -151,32 +154,15 @@ Consulta el archivo [`.env.example`](.env.example) como plantilla:
 | `DB_USER` | Usuario de PostgreSQL | `lite_user` |
 | `DB_PASSWORD` | Contraseña de PostgreSQL | `lite_password` |
 | `DB_NAME` | Nombre de la base de datos | `lite_db` |
+| `DB_HOST` | Servidor de la base de datos. Sin Docker: `127.0.0.1` | `db` |
 | `DB_PORT` | Puerto de la base de datos (por defecto) | `5432` |
 | `ADMIN_PASSWORD` | Contraseña inicial de `admin@datatest.com`. Sin ella, esa cuenta no puede entrar | *(elige una propia)* |
 | `INTERNAL_API_KEY` | Clave compartida entre Django y FastAPI. Sin ella, la IA y el correo quedan desactivados | *(genera una propia)* |
-| `BACKEND_URL` | URL de Django que usa FastAPI para validar sesiones | `http://127.0.0.1:8000` |
+| `BACKEND_URL` | URL de Django que usa FastAPI para validar sesiones. Sin Docker: `http://127.0.0.1:8000` | `http://backend:8000` |
+| `FASTAPI_SERVICE_URL` | URL de FastAPI que usa Django. Sin Docker: `http://127.0.0.1:8001` | `http://fastapi:8001` |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para IA) | `tu_api_key_aqui` |
 | `BREVO_API_KEY` | API Key de Brevo (para envío de correos) | `tu_api_key_de_brevo` |
-
-
-### Variables de Entorno en Producción (Despliegue)
-
-Cuando el proyecto se encuentra desplegado en producción, las variables se configuran en las plataformas de hosting en lugar de usar el archivo `.env` local:
-
-* **En Render** (Backend Django y Microservicio FastAPI):
-  * `BREVO_API_KEY`: API Key para el envío de correos desde brevo.com.
-  * `GEMINI_API_KEY`: API Key para el copiloto de IA de Google Gemini.
-  * Variables de la base de datos PostgreSQL de producción (`DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_HOST`).
-  * `DJANGO_SECRET_KEY`: Llave secreta para Django.
-  * `INTERNAL_API_KEY`: La misma clave en los dos servicios.
-  * `LIMITE_IA_EQUIPO`, `LIMITE_IA_IP`, `LIMITE_IA_TOTAL`, `LIMITE_CORREO_EQUIPO`, `LIMITE_CORREO_IP` y `LIMITE_CORREO_TOTAL` (opcionales, en Django): cambian los límites diarios.
-  * `ADMIN_PASSWORD`: Contraseña inicial del administrador (solo en el backend Django).
-  * `CORS_ORIGENES` (opcional, en los dos servicios): direcciones del frontend, separadas por comas. Necesaria si cambia el dominio.
-  * `DIAS_SESION` (opcional, en Django): duración de la sesión.
-
-* **En Vercel** (Frontend Next.js):
-  * `NEXT_PUBLIC_API_URL`: URL de la API del backend en Render (ej. `https://...onrender.com`).
-  * `NEXT_PUBLIC_FASTAPI_URL`: URL de la API del microservicio en Render (ej. `https://...onrender.com`).
+| `BREVO_SENDER_EMAIL` | Opcional: correo remitente, verificado en Brevo | `reportes@tu-dominio.com` |
 
 ---
 
@@ -229,9 +215,13 @@ Desde la raíz del proyecto, con un único comando se levantan PostgreSQL (`5432
 docker compose up
 ```
 
+> `.env.example` ya trae las direcciones para esta opción. Dentro de un contenedor, `127.0.0.1` es el propio contenedor: por eso se usan `db`, `backend` y `fastapi`.
+
 > Si cambias dependencias (`requirements.in` o `package.json`), reconstruye las imágenes con `docker compose up --build`. Para detener todo: `docker compose down`.
 
 ### Opción 2: Iniciar los 4 procesos en terminales separadas
+
+> Para esta opción, en `.env` usa `DB_HOST=127.0.0.1`, `BACKEND_URL=http://127.0.0.1:8000` y `FASTAPI_SERVICE_URL=http://127.0.0.1:8001`.
 
 1. **Base de Datos:** (Puerto 5432)
 ```bash
@@ -317,4 +307,4 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 
 ## Licencia
 
-Proyecto desarrollado para **DataSoft Inventory — 2026**.
+Project developed for **DataSoft Inventory — 2026**. The code is shared solely for local testing. Publishing it or deploying it as your own platform is not permitted. All rights reserved.

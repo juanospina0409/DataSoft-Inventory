@@ -231,6 +231,11 @@ body {
   box-shadow: 0 0 0 3px var(--border-focus);
 }
 
+/* Edge agrega su propio ojo; se oculta donde ya hay un botón */
+.has-password-toggle::-ms-reveal {
+  display: none;
+}
+
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

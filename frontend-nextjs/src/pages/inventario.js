@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import Layout from '../components/Layout';
 import PriceList from '../components/PriceList';
-import { llamarMicroservicio } from '../lib/microservicio';
-import { validPrices } from '../lib/prices';
+import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
 import {
   ClipboardList,
   Download,
@@ -52,24 +51,12 @@ export default function Inventario() {
     fetchProductos();
   }, []);
 
-  // Preparar productos para el microservicio
-  const getProductDTOList = () => {
-    return productos.map((p) => ({
-      codigo: p.codigo,
-      nombre: p.nombre,
-      caracteristicas: p.caracteristicas,
-      precios: validPrices(p.precios),
-      cantidad: p.cantidad,
-      empresa_nombre: p.empresa_detalle ? p.empresa_detalle.nombre : p.empresa,
-    }));
-  };
-
   // REQUERIMIENTO d) Descargar Reporte PDF
   const handleDownloadPDF = async () => {
     if (productos.length === 0) return;
 
     try {
-      const res = await llamarMicroservicio('/api/micro/pdf/generate', getProductDTOList());
+      const res = await llamarMicroservicio('/api/micro/pdf/generate', {});
 
       if (res.ok) {
         const blob = await res.blob();
@@ -82,7 +69,7 @@ export default function Inventario() {
         a.remove();
         window.URL.revokeObjectURL(url);
       } else {
-        alert('Error al generar el PDF en el microservicio');
+        alert(await mensajeDeError(res, 'Error al generar el PDF en el microservicio'));
       }
     } catch (err) {
       alert('Error de red al conectar con el microservicio de PDF', err);
@@ -98,10 +85,7 @@ export default function Inventario() {
     setEmailStatus(null);
 
     try {
-      const res = await llamarMicroservicio('/api/micro/email/send-pdf', {
-        email,
-        productos: getProductDTOList(),
-      });
+      const res = await llamarMicroservicio('/api/micro/email/send-pdf', { email });
 
       const data = await res.json();
 
