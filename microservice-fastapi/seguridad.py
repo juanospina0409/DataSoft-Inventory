@@ -5,6 +5,7 @@ from typing import Annotated
 
 import requests
 from fastapi import Depends, Header, HTTPException, Request
+from request_logging import HEADER, logger, request_id
 
 LARGO_MAXIMO_EQUIPO = 64
 
@@ -12,12 +13,12 @@ LARGO_MAXIMO_EQUIPO = 64
 def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> requests.Response:
     # Se lee en cada llamada porque main.py carga el .env después de importar este módulo
     backend = os.getenv('BACKEND_URL', 'https://backend-django-3dq5.onrender.com').rstrip('/')
-    headers = {'Authorization': token, **opciones.pop('headers', {})}
+    headers = {'Authorization': token, HEADER: request_id.get(), **opciones.pop('headers', {})}
     try:
         # Margen amplio: Render puede tardar en despertar al backend
         respuesta = requests.request(metodo, f'{backend}{ruta}', headers=headers, timeout=60, **opciones)
-    except requests.exceptions.RequestException as e:
-        print(f'[SEGURIDAD] No se pudo consultar a Django: {e}')
+    except requests.exceptions.RequestException:
+        logger.exception('Could not reach Django')
         raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
     if respuesta.status_code == 401:
         raise HTTPException(status_code=401, detail='Tu sesión no es válida. Vuelve a iniciar sesión.')
@@ -59,7 +60,7 @@ def consumir_uso(servicio: str, request: Request, sesion: str) -> int:
             status_code=429, detail='Se alcanzó el límite de usos de hoy para esta función. Vuelve a intentarlo mañana.'
         )
     if respuesta.status_code != 200:
-        print(f'[SEGURIDAD] Django rechazó el uso de {servicio}: {respuesta.status_code}. Revisa INTERNAL_API_KEY.')
+        logger.error('Django rejected the use of %s: %s. Check INTERNAL_API_KEY.', servicio, respuesta.status_code)
         raise HTTPException(status_code=503, detail='Esta función no está disponible en este momento.')
     return respuesta.json()['restantes']
 

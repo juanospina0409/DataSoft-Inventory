@@ -209,6 +209,10 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
   ```
   Cubren generación de PDF, envío de correo, sugerencia de IA y libro de auditoría.
 
+### Registros (logs)
+
+Django y FastAPI escriben cada evento en la consola como una línea JSON. Los errores 500 de Django incluyen su causa en `exception`. El campo `request_id` es el mismo valor del encabezado `X-Request-ID` de la respuesta, y FastAPI se lo envía a Django: sirve para seguir una petición en los dos servicios.
+
 ### Integración continua (CI)
 
 GitHub Actions ejecuta [`ci.yml`](.github/workflows/ci.yml) en cada PR, en cada push a `main` y todos los lunes. Comprueba el estilo, las migraciones, las pruebas, el build del frontend, y que las tres imágenes Docker se construyan y arranquen.

@@ -60,6 +60,8 @@ class EmpresaViewSet(AuditoriaMixin, viewsets.ModelViewSet):
     serializer_class = EmpresaSerializer
     permission_classes = [PermisoInventario]
     nombre_auditoria = 'EMPRESA'
+    # By default DRF does not accept dots in the URL, and a NIT has them: 900.123.456-1
+    lookup_value_regex = '[^/]+'
 
     def describir(self, instance):
         return f"Empresa con NIT {instance.nit} y Nombre '{instance.nombre}'"
