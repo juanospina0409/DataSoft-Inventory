@@ -3,7 +3,7 @@ import { useRouter } from 'next/router';
 import Link from 'next/link';
 import Head from 'next/head';
 import Layout from '../components/Layout';
-import { Mail, Lock, LogIn, AlertCircle, UserPlus } from 'lucide-react';
+import { Mail, Lock, LogIn, AlertCircle, UserPlus, Eye, EyeOff } from 'lucide-react';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -11,6 +11,7 @@ export default function Login() {
   const router = useRouter();
   const [correo, setCorreo] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -119,14 +120,34 @@ export default function Login() {
                 />
                 <input
                   id="password"
-                  type="password"
-                  className="form-control"
-                  style={{ paddingLeft: '2.75rem' }}
+                  type={showPassword ? 'text' : 'password'}
+                  className="form-control has-password-toggle"
+                  style={{ paddingLeft: '2.75rem', paddingRight: '2.75rem' }}
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  style={{
+                    position: 'absolute',
+                    right: '0.5rem',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    display: 'flex',
+                    padding: '0.5rem',
+                    background: 'none',
+                    border: 'none',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </div>
             </div>
 
