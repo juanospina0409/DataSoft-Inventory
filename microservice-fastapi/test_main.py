@@ -1,17 +1,32 @@
 import base64
+import json
 import re
 from types import SimpleNamespace
 
-import main
 import pytest
-import seguridad
+import requests
 from domain.auditoria import calcular_hash
 from fastapi.testclient import TestClient
-from main import _format_precios, _format_rich_text, app
+from main import app
+from pdf_report import _format_precios, _format_rich_text, build_pdf_buffer
 from request_logging import configure_logging
 
 client = TestClient(app, headers={'Authorization': 'Token sesion-valida', 'X-Equipo': 'equipo-1'})
 anonimo = TestClient(app)
+
+
+def product(**changes):
+    return {
+        'id': 1,
+        'codigo': 'P-1',
+        'nombre': 'Portátil',
+        'caracteristicas': '16GB RAM',
+        'precios': {'USD': 350.0},
+        'cantidad': 5,
+        'empresa': '900-1',
+        'empresa_detalle': {'nit': '900-1', 'nombre': 'Datasoft'},
+        **changes,
+    }
 
 
 def crear_cadena(largo):
@@ -26,7 +41,13 @@ def crear_cadena(largo):
 @pytest.fixture(autouse=True)
 def django(monkeypatch):
     """Simula a Django: acepta una sola sesión y guarda los usos que se le consultan."""
-    estado = SimpleNamespace(usos=[], request_ids=[], respuesta_uso=(200, {'restantes': 3}), bloques=crear_cadena(3))
+    estado = SimpleNamespace(
+        usos=[],
+        request_ids=[],
+        respuesta_uso=(200, {'restantes': 3}),
+        bloques=crear_cadena(3),
+        products=(200, [product()]),
+    )
 
     def request_falso(metodo, url, headers, **opciones):
         estado.request_ids.append(headers['X-Request-ID'])
@@ -36,13 +57,43 @@ def django(monkeypatch):
             return SimpleNamespace(status_code=200)
         if url.endswith('/api/auditoria/'):
             return SimpleNamespace(status_code=200, json=lambda: estado.bloques)
+        if url.endswith('/api/productos/'):
+            status_code, products = estado.products
+            return SimpleNamespace(status_code=status_code, json=lambda: products)
         estado.usos.append((url.split('/api/')[1], headers['X-Clave-Interna'], opciones['json']))
         codigo, datos = estado.respuesta_uso
         return SimpleNamespace(status_code=codigo, json=lambda: datos)
 
     monkeypatch.setenv('INTERNAL_API_KEY', 'clave-interna')
-    monkeypatch.setattr(seguridad.requests, 'request', request_falso)
+    monkeypatch.setattr(requests, 'request', request_falso)
     return estado
+
+
+@pytest.fixture
+def reported(monkeypatch):
+    """Records the products that reach the PDF, which is compressed and cannot be searched."""
+    calls = []
+
+    def build(products):
+        calls.append(products)
+        return build_pdf_buffer(products)
+
+    monkeypatch.setattr('main.build_pdf_buffer', build)
+    return calls
+
+
+@pytest.fixture
+def brevo(monkeypatch):
+    """Simulates Brevo: the tests never send a real email."""
+    state = SimpleNamespace(sent=[], response=SimpleNamespace(status_code=201, text=''))
+
+    def fake_post(url, **kwargs):
+        state.sent.append((url, kwargs['json']))
+        return state.response
+
+    monkeypatch.setenv('BREVO_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(requests, 'post', fake_post)
+    return state
 
 
 def test_health_check():
@@ -66,37 +117,49 @@ def test_format_precios_multiline():
     assert formatted == '<b>COP:</b> $1,234,123<br/><b>EUR:</b> €123.50<br/><b>USD:</b> $345'
 
 
-def test_generate_pdf_success_with_long_markdown_and_special_chars():
-    payload = [
-        {
-            'codigo': 'P-TEST-001',
-            'nombre': 'Celular & Tablet <Lite>',
-            'caracteristicas': 'Pantalla OLED 6.5" con 8GB RAM.',
-            'precios': {'COP': 1234123.0, 'EUR': 123.0, 'USD': 345.0},
-            'cantidad': 40,
-            'empresa_nombre': 'Lite',
-        },
-        {
-            'codigo': 'P-TEST-002',
-            'nombre': 'Lenovo Legion 5a Gen 11',
-            'caracteristicas': (
-                '**Potencia Extrema**\n* **Procesador:** AMD Ryzen AI 7.\n* **GPU:** RTX 5070 12GB GDDR7.'
-            ),
-            'precios': {'COP': 4111.0, 'EUR': 4111.0, 'USD': 1230000.0},
-            'cantidad': 26,
-            'empresa_nombre': 'Datasoft',
-        },
-    ]
-    response = client.post('/api/micro/pdf/generate', json=payload)
+def test_pdf_with_long_markdown_and_special_chars(django):
+    long_text = '**Potencia Extrema**\n* **Procesador:** AMD Ryzen AI 7.\n* **GPU:** RTX 5070 12GB GDDR7.'
+    django.products = (200, [product(nombre='Celular & Tablet <Lite>'), product(caracteristicas=long_text)])
+    response = client.post('/api/micro/pdf/generate', json={})
     assert response.status_code == 200
     assert response.headers['content-type'] == 'application/pdf'
     assert response.content.startswith(b'%PDF-')
 
 
-def test_generate_pdf_empty_list():
-    response = client.post('/api/micro/pdf/generate', json=[])
+def test_pdf_of_an_empty_inventory(django):
+    django.products = (200, [])
+    response = client.post('/api/micro/pdf/generate', json={})
     assert response.status_code == 200
     assert response.content.startswith(b'%PDF-')
+
+
+def test_an_invalid_price_does_not_break_the_report(django, reported):
+    django.products = (200, [product(precios={'USD': None, 'COP': 5}), product(precios='texto')])
+    assert client.post('/api/micro/pdf/generate', json={}).status_code == 200
+    assert [p.precios for p in reported[0]] == [{'COP': 5}, {}]
+
+
+FORGED = [{**product(nombre='CONTENIDO INVENTADO'), 'empresa_nombre': 'Falsa'}]
+
+
+# The previous version of the frontend sends the products: they are accepted, but ignored
+@pytest.mark.parametrize(
+    'path, body',
+    [
+        ('/api/micro/pdf/generate', FORGED),
+        ('/api/micro/email/send-pdf', {'email': 'a@example.com', 'productos': FORGED}),
+    ],
+)
+def test_the_report_ignores_the_products_sent_by_the_browser(path, body, reported, brevo):
+    assert client.post(path, json=body).status_code == 200
+    assert [(p.nombre, p.empresa_nombre) for p in reported[0]] == [('Portátil', 'Datasoft')]
+
+
+def test_reports_when_django_cannot_list_the_products(django):
+    django.products = (500, None)
+    response = client.post('/api/micro/pdf/generate', json={})
+    assert response.status_code == 503
+    assert 'No se pudo leer el inventario' in response.json()['detail']
 
 
 def test_verifica_la_cadena_que_escribe_django(django):
@@ -116,22 +179,51 @@ def test_muestra_los_bloques_recientes_pero_verifica_todos(django):
     assert client.get('/api/micro/blockchain/ledger').json()['is_valid'] is False
 
 
-def test_email_adjunta_el_pdf(monkeypatch):
-    # Se simula Brevo: la prueba nunca envía un correo real
-    enviados = []
-
-    def post_falso(url, **kwargs):
-        enviados.append((url, kwargs['json']))
-        return SimpleNamespace(status_code=201, text='')
-
-    monkeypatch.setenv('BREVO_API_KEY', 'clave-de-prueba')
-    monkeypatch.setattr(main.requests, 'post', post_falso)
-    response = client.post('/api/micro/email/send-pdf', json={'email': 'a@example.com', 'productos': []})
+def test_email_attaches_the_pdf(brevo, monkeypatch):
+    response = client.post('/api/micro/email/send-pdf', json={'email': 'a@example.com'})
     assert response.status_code == 200
-    url, correo = enviados[0]
+    assert 'a@example.com. Envíos restantes hoy: 3' in response.json()['message']
+    url, email = brevo.sent[0]
     assert url.startswith('https://api.brevo.com/')
-    assert correo['to'] == [{'email': 'a@example.com'}]
-    assert base64.b64decode(correo['attachment'][0]['content']).startswith(b'%PDF-')
+    assert email['to'] == [{'email': 'a@example.com'}]
+    assert base64.b64decode(email['attachment'][0]['content']).startswith(b'%PDF-')
+
+    monkeypatch.setenv('BREVO_SENDER_EMAIL', 'reportes@example.com')
+    client.post('/api/micro/email/send-pdf', json={'email': 'a@example.com'})
+    assert brevo.sent[1][1]['sender']['email'] == 'reportes@example.com'
+
+
+def test_an_invalid_recipient_does_not_use_up_an_attempt(django, brevo):
+    assert client.post('/api/micro/email/send-pdf', json={'email': 'no es un correo'}).status_code == 422
+    assert (django.usos, brevo.sent) == ([], [])
+
+
+def test_a_failure_of_our_own_does_not_use_up_an_attempt(django, brevo):
+    django.products = (500, None)
+    assert client.post('/api/micro/email/send-pdf', json={'email': 'a@example.com'}).status_code == 503
+    assert (django.usos, brevo.sent) == ([], [])
+
+
+def test_brevo_errors_are_not_shown_to_the_user(brevo):
+    brevo.response = SimpleNamespace(status_code=401, text='IP no autorizada 1.2.3.4')
+    response = client.post('/api/micro/email/send-pdf', json={'email': 'a@example.com'})
+    assert response.status_code == 502
+    assert response.json() == {'detail': 'No se pudo enviar el correo. Intenta de nuevo en un momento.'}
+
+
+def test_unexpected_errors_are_logged_and_readable_by_the_browser(monkeypatch, capsys):
+    def fail(products):
+        raise RuntimeError('detalle interno')
+
+    monkeypatch.setattr('main.build_pdf_buffer', fail)
+    configure_logging()
+    origin = 'https://datasoft-inventory.vercel.app'
+    response = client.post('/api/micro/pdf/generate', json={}, headers={'Origin': origin, 'X-Request-ID': 'abc-123'})
+    event = json.loads(capsys.readouterr().err)
+    assert (response.status_code, response.headers['access-control-allow-origin']) == (500, origin)
+    assert 'detalle interno' not in response.text
+    assert event['request_id'] == 'abc-123'
+    assert 'RuntimeError: detalle interno' in event['exception']
 
 
 def test_ia_devuelve_la_sugerencia(monkeypatch):
@@ -139,22 +231,48 @@ def test_ia_devuelve_la_sugerencia(monkeypatch):
     respuesta = {'candidates': [{'content': {'parts': [{'text': ' Descripción mejorada \n'}]}}]}
     monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
     monkeypatch.setattr(
-        main.requests, 'post', lambda url, **kwargs: SimpleNamespace(status_code=200, json=lambda: respuesta)
+        requests, 'post', lambda url, **kwargs: SimpleNamespace(status_code=200, json=lambda: respuesta)
     )
     response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
     assert response.status_code == 200
     assert response.json() == {'suggested': 'Descripción mejorada', 'restantes': 3}
 
 
-def test_ia_sin_clave_configurada(monkeypatch):
-    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+@pytest.mark.parametrize(
+    'setting, path, body',
+    [
+        ('GEMINI_API_KEY', '/api/micro/ai/suggest', {'nombre': 'Portátil', 'caracteristicas': '16GB'}),
+        ('BREVO_API_KEY', '/api/micro/email/send-pdf', {'email': 'a@example.com'}),
+    ],
+)
+def test_without_its_key_a_service_is_unavailable(setting, path, body, django, monkeypatch):
+    monkeypatch.delenv(setting, raising=False)
+    response = client.post(path, json=body)
+    assert response.status_code == 503
+    assert setting not in response.text
+    assert django.usos == []
+
+
+@pytest.mark.parametrize(
+    'gemini_response',
+    [
+        SimpleNamespace(status_code=403, text='detalle interno'),
+        SimpleNamespace(status_code=200, text='x', json=lambda: {'candidates': [{'finishReason': 'SAFETY'}]}),
+        SimpleNamespace(status_code=200, text='x', json=lambda: {'promptFeedback': {'blockReason': 'SAFETY'}}),
+        SimpleNamespace(status_code=200, text='x', json=lambda: {'candidates': []}),
+    ],
+)
+def test_gemini_failures_have_a_clear_message(gemini_response, monkeypatch):
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(requests, 'post', lambda url, **kwargs: gemini_response)
     response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
-    assert response.status_code == 500
-    assert 'GEMINI_API_KEY' in response.json()['detail']
+    assert response.status_code == 502
+    assert 'IA' in response.json()['detail'] or 'Inteligencia Artificial' in response.json()['detail']
+    assert 'detalle interno' not in response.text
 
 
 def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys):
-    real_post = main.requests.post
+    real_post = requests.post
     sent_headers = []
 
     def post_to_a_closed_port(url, **kwargs):
@@ -164,7 +282,7 @@ def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys
 
     monkeypatch.setenv('GEMINI_API_KEY', 'secret-key')
     monkeypatch.setenv('NO_PROXY', '127.0.0.1')
-    monkeypatch.setattr(main.requests, 'post', post_to_a_closed_port)
+    monkeypatch.setattr(requests, 'post', post_to_a_closed_port)
     configure_logging()  # So that it writes to the console captured by the test
     response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
     logged = capsys.readouterr().err
@@ -186,8 +304,8 @@ def test_django_receives_the_same_request_id(django):
 
 
 RUTAS_PROTEGIDAS = [
-    ('POST', '/api/micro/pdf/generate', []),
-    ('POST', '/api/micro/email/send-pdf', {'email': 'a@example.com', 'productos': []}),
+    ('POST', '/api/micro/pdf/generate', {}),
+    ('POST', '/api/micro/email/send-pdf', {'email': 'a@example.com'}),
     ('POST', '/api/micro/ai/suggest', {'nombre': 'Portátil', 'caracteristicas': '16GB'}),
     ('GET', '/api/micro/blockchain/ledger', None),
 ]
@@ -214,7 +332,7 @@ def test_sin_usos_disponibles_no_llama_a_gemini_ni_a_brevo(codigo_django, espera
 
     monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
     monkeypatch.setenv('BREVO_API_KEY', 'clave-de-prueba')
-    monkeypatch.setattr(main.requests, 'post', post_prohibido)
+    monkeypatch.setattr(requests, 'post', post_prohibido)
     django.respuesta_uso = (codigo_django, {})
     for _, ruta, datos in RUTAS_PROTEGIDAS[1:3]:
         assert client.post(ruta, json=datos).status_code == esperado
@@ -233,9 +351,9 @@ def test_informa_a_django_el_equipo_y_la_ip_real(django, monkeypatch):
 
 def test_si_django_no_responde_no_deja_pasar(monkeypatch):
     def sin_conexion(*args, **kwargs):
-        raise seguridad.requests.exceptions.ConnectionError
+        raise requests.exceptions.ConnectionError
 
-    monkeypatch.setattr(seguridad.requests, 'request', sin_conexion)
+    monkeypatch.setattr(requests, 'request', sin_conexion)
     assert client.get('/api/micro/blockchain/ledger').status_code == 503
 
 

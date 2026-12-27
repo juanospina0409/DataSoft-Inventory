@@ -6,6 +6,7 @@ from typing import Annotated
 import requests
 from fastapi import Depends, Header, HTTPException, Request
 from request_logging import HEADER, logger, request_id
+from schemas import ProductoDTO
 
 LARGO_MAXIMO_EQUIPO = 64
 
@@ -63,6 +64,14 @@ def consumir_uso(servicio: str, request: Request, sesion: str) -> int:
         logger.error('Django rejected the use of %s: %s. Check INTERNAL_API_KEY.', servicio, respuesta.status_code)
         raise HTTPException(status_code=503, detail='Esta función no está disponible en este momento.')
     return respuesta.json()['restantes']
+
+
+def fetch_products(sesion: str) -> list[ProductoDTO]:
+    response = _consultar_django('GET', '/api/productos/', sesion)
+    if response.status_code != 200:
+        logger.error('Django responded %s when listing the products', response.status_code)
+        raise HTTPException(status_code=503, detail='No se pudo leer el inventario. Intenta de nuevo en un momento.')
+    return [ProductoDTO(**product, empresa_nombre=product['empresa_detalle']['nombre']) for product in response.json()]
 
 
 def obtener_auditoria(sesion: str) -> list[dict]:
