@@ -1,8 +1,11 @@
+import json
+import logging
 import os
 from datetime import date, timedelta
 from importlib import import_module
 from unittest.mock import patch
 
+from core.request_logging import JSONFormatter
 from django.apps import apps
 from django.conf import settings
 from django.core.cache import cache
@@ -218,6 +221,21 @@ class InventarioTests(ApiTestCase):
         respuesta = self.client.post('/api/empresas/', {**EMPRESA, 'nombre': 'D'}, format='json')
         self.assertEqual(respuesta.status_code, 400)
         self.assertEqual(respuesta.data['error'], 'Validación de Dominio fallida')
+
+    def test_company_with_dots_in_nit_can_be_edited_and_deleted(self):
+        company = {**EMPRESA, 'nit': '900.123.456-1'}
+        url = '/api/empresas/900.123.456-1/'
+        self.assertEqual(self.client.post('/api/empresas/', company, format='json').status_code, 201)
+        response = self.client.put(url, {**company, 'nombre': 'Nuevo nombre'}, format='json')
+        self.assertEqual((response.status_code, response.data['nombre']), (200, 'Nuevo nombre'))
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_rejects_a_nit_that_would_not_work_in_the_url(self):
+        for nit in ('900/1', '..', '-'):
+            with self.subTest(nit=nit):
+                response = self.client.post('/api/empresas/', {**EMPRESA, 'nit': nit}, format='json')
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('El NIT debe tener', response.json()['detalles'][0]['msg'])
 
     def test_rechaza_cantidad_negativa(self):
         self.crear_empresa()
@@ -609,6 +627,39 @@ class AuditoriaTests(ApiTestCase):
         with patch('inventario.views.registrar', side_effect=RuntimeError):
             self.assertEqual(self.client.post('/api/empresas/', EMPRESA, format='json').status_code, 500)
         self.assertFalse(EmpresaModel.objects.exists())
+
+
+class ErrorLoggingTests(ApiTestCase):
+    def trigger_error(self, sent_id):
+        self.client.raise_request_exception = False
+        self.iniciar_sesion('admin@datatest.com')
+        lines = []
+        console = logging.getLogger('django').handlers[0]
+        self.assertIsInstance(console.formatter, JSONFormatter)
+        with (
+            patch.object(console, 'emit', lambda record: lines.append(console.format(record))),
+            patch('inventario.views.registrar', side_effect=RuntimeError('test failure')),
+        ):
+            response = self.client.post('/api/empresas/', EMPRESA, format='json', headers={'X-Request-ID': sent_id})
+        self.assertEqual(response.status_code, 500)
+        [line] = lines
+        return json.loads(line), response.headers['X-Request-ID']
+
+    def test_a_500_error_is_logged_with_its_cause_and_request_id(self):
+        event, returned_id = self.trigger_error('abc-123')
+        self.assertEqual((event['level'], event['request_id'], returned_id), ('ERROR', 'abc-123', 'abc-123'))
+        self.assertIn('RuntimeError: test failure', event['exception'])
+
+    def test_does_not_accept_an_arbitrary_request_id(self):
+        event, returned_id = self.trigger_error('some "odd" visitor text')
+        self.assertRegex(returned_id, '^[0-9a-f]{32}$')
+        self.assertEqual(event['request_id'], returned_id)
+
+
+class DjangoAdminTests(ApiTestCase):
+    def test_the_admin_panel_is_not_exposed(self):
+        # Its login form has no attempt limit
+        self.assertEqual(self.client.get('/admin/login/').status_code, 404)
 
 
 class CorsTests(ApiTestCase):

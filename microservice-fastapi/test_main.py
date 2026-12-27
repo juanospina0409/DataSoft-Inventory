@@ -1,4 +1,5 @@
 import base64
+import re
 from types import SimpleNamespace
 
 import main
@@ -7,6 +8,7 @@ import seguridad
 from domain.auditoria import calcular_hash
 from fastapi.testclient import TestClient
 from main import _format_precios, _format_rich_text, app
+from request_logging import configure_logging
 
 client = TestClient(app, headers={'Authorization': 'Token sesion-valida', 'X-Equipo': 'equipo-1'})
 anonimo = TestClient(app)
@@ -24,9 +26,10 @@ def crear_cadena(largo):
 @pytest.fixture(autouse=True)
 def django(monkeypatch):
     """Simula a Django: acepta una sola sesión y guarda los usos que se le consultan."""
-    estado = SimpleNamespace(usos=[], respuesta_uso=(200, {'restantes': 3}), bloques=crear_cadena(3))
+    estado = SimpleNamespace(usos=[], request_ids=[], respuesta_uso=(200, {'restantes': 3}), bloques=crear_cadena(3))
 
     def request_falso(metodo, url, headers, **opciones):
+        estado.request_ids.append(headers['X-Request-ID'])
         if headers['Authorization'] != 'Token sesion-valida':
             return SimpleNamespace(status_code=401)
         if url.endswith('/api/auth/me/'):
@@ -148,6 +151,38 @@ def test_ia_sin_clave_configurada(monkeypatch):
     response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
     assert response.status_code == 500
     assert 'GEMINI_API_KEY' in response.json()['detail']
+
+
+def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys):
+    real_post = main.requests.post
+    sent_headers = []
+
+    def post_to_a_closed_port(url, **kwargs):
+        sent_headers.append(kwargs['headers'])
+        # requests includes the full URL in the error message
+        return real_post(url.replace('https://generativelanguage.googleapis.com', 'http://127.0.0.1:9'), **kwargs)
+
+    monkeypatch.setenv('GEMINI_API_KEY', 'secret-key')
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+    monkeypatch.setattr(main.requests, 'post', post_to_a_closed_port)
+    configure_logging()  # So that it writes to the console captured by the test
+    response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
+    logged = capsys.readouterr().err
+
+    assert response.status_code == 503
+    assert sent_headers[0]['x-goog-api-key'] == 'secret-key'
+    assert '127.0.0.1' not in response.text  # Internal details are not revealed either
+    assert 'Could not connect to Gemini' in logged
+    assert 'secret-key' not in response.text + logged
+
+
+def test_django_receives_the_same_request_id(django):
+    response = client.get('/api/micro/blockchain/ledger', headers={'X-Request-ID': 'abc-123'})
+    assert response.headers['x-request-id'] == 'abc-123'
+    assert django.request_ids == ['abc-123', 'abc-123']
+
+    response = client.get('/api/micro/blockchain/ledger', headers={'X-Request-ID': 'not valid'})
+    assert re.fullmatch('[0-9a-f]{32}', response.headers['x-request-id'])
 
 
 RUTAS_PROTEGIDAS = [

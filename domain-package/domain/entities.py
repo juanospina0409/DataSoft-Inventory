@@ -1,6 +1,7 @@
 from typing import Dict
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 
 class Empresa(BaseModel):
@@ -8,6 +9,14 @@ class Empresa(BaseModel):
     nombre: str = Field(..., min_length=2)
     direccion: str
     telefono: str
+
+    @field_validator('nit')
+    @classmethod
+    def validate_nit(cls, nit: str) -> str:
+        # The NIT identifies the company in the URL: with '/' or only dots it could not be edited or deleted
+        if '/' in nit or not any(char.isalnum() for char in nit):
+            raise PydanticCustomError('invalid_nit', "El NIT debe tener letras o números y no puede incluir '/'")
+        return nit
 
     class Config:
         # Esto permite que Pydantic interactúe fácilmente con objetos ORM

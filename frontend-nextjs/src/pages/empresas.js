@@ -94,7 +94,7 @@ export default function Empresas() {
     const url =
       modalMode === 'create'
         ? `${DJANGO_URL}/api/empresas/`
-        : `${DJANGO_URL}/api/empresas/${formData.nit}/`;
+        : `${DJANGO_URL}/api/empresas/${encodeURIComponent(formData.nit)}/`;
 
     const method = modalMode === 'create' ? 'POST' : 'PUT';
 
@@ -140,7 +140,7 @@ export default function Empresas() {
 
     const token = localStorage.getItem('token');
     try {
-      const res = await fetch(`${DJANGO_URL}/api/empresas/${nit}/`, {
+      const res = await fetch(`${DJANGO_URL}/api/empresas/${encodeURIComponent(nit)}/`, {
         method: 'DELETE',
         headers: { Authorization: `Token ${token}` },
       });

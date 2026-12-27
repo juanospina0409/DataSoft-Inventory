@@ -15,7 +15,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from request_logging import assign_request_id, configure_logging, logger
 from seguridad import Sesion, consumir_uso, obtener_auditoria
+
+configure_logging()
 
 # Cargar variables de entorno del archivo .env que está en la raíz
 # Buscamos la raíz subiendo un nivel desde el directorio del microservicio
@@ -29,9 +32,9 @@ load_dotenv(dotenv_path=os.path.join(PARENT_DIR, '.env'))
 # Forzar la carga y comproba en consola si existe
 if ENV_PATH.exists():
     load_dotenv(dotenv_path=ENV_PATH)
-    print(f'[FASTAPI INFO] Archivo .env cargado con éxito desde: {ENV_PATH}')
+    logger.info('Loaded .env file from %s', ENV_PATH)
 else:
-    print(f'[FASTAPI WARNING] No se encontró el archivo .env en: {ENV_PATH}')
+    logger.info('No .env file at %s: using environment variables', ENV_PATH)
 
 app = FastAPI(title='Microservicio de Reportes e Integración', version='1.0.0')
 
@@ -47,6 +50,7 @@ app.add_middleware(
     allow_methods=['GET', 'POST'],
     allow_headers=['Authorization', 'Content-Type', 'X-Equipo'],
 )
+app.middleware('http')(assign_request_id)
 
 # La página muestra los más recientes; la verificación siempre recorre toda la cadena
 BLOQUES_VISIBLES = 50
@@ -452,14 +456,14 @@ def send_pdf(dto: EmailSendDTO, request: Request, sesion: Sesion):
                     'message': f'Reporte enviado exitosamente al correo {dto.email}. Envíos restantes hoy: {restantes}.',
                 }
             else:
-                print(f'[BREVO ERROR] Status: {response.status_code} - Detail: {response.text}')
+                logger.error('Brevo responded %s: %s', response.status_code, response.text)
                 raise HTTPException(status_code=500, detail=f'Error en la API de Brevo: {response.text}')
 
         else:
             raise HTTPException(status_code=500, detail='Falta configurar la variable BREVO_API_KEY en el entorno.')
 
     except Exception as e:
-        print(f'[MAIL CRITICAL ERROR] Detalle del fallo: {str(e)}')
+        logger.exception('Could not send the email')
         raise HTTPException(status_code=500, detail=f'Error enviando correo: {str(e)}')
 
 
@@ -479,9 +483,8 @@ def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
     # Se utiliza v1beta con la estructura oficial recomendada por Google
     url = 'https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent'
 
-    # Se pasa la API key como un parámetro Query limpio
-    params = {'key': gemini_key}
-    headers = {'Content-Type': 'application/json'}
+    # The key goes in a header: in the URL it would show up in error messages and logs
+    headers = {'Content-Type': 'application/json', 'x-goog-api-key': gemini_key}
 
     prompt = (
         f'Actúa como un experto en redacción de catálogos y marketing. '
@@ -494,8 +497,7 @@ def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
     payload = {'contents': [{'parts': [{'text': prompt}]}]}
 
     try:
-        # Se agrega el argumento 'params=params' para que requests construya la URL de forma segura
-        res = requests.post(url, json=payload, headers=headers, params=params, timeout=12)
+        res = requests.post(url, json=payload, headers=headers, timeout=12)
 
         if res.status_code == 200:
             data = res.json()
@@ -505,13 +507,14 @@ def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
             else:
                 raise HTTPException(status_code=502, detail='Google AI respondió con una estructura inesperada.')
         else:
-            print(f'[GEMINI ERROR DETECTED] Status: {res.status_code} - Body: {res.text}')
+            logger.error('Gemini responded %s: %s', res.status_code, res.text)
             raise HTTPException(status_code=res.status_code, detail=f'Google API devolvió un error: {res.text}')
 
-    except requests.exceptions.RequestException as e:
+    except requests.exceptions.RequestException:
+        logger.exception('Could not connect to Gemini')
         raise HTTPException(
             status_code=503,
-            detail=f'Fallo de conexión con el servicio de Inteligencia Artificial: {str(e)}',
+            detail='No se pudo conectar con el servicio de Inteligencia Artificial. Intenta de nuevo en un momento.',
         )
 
 
