@@ -13,7 +13,7 @@ LARGO_MAXIMO_EQUIPO = 64
 
 def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> requests.Response:
     # Se lee en cada llamada porque main.py carga el .env después de importar este módulo
-    backend = os.getenv('BACKEND_URL').rstrip('/')
+    backend = os.environ['BACKEND_URL'].rstrip('/')
     headers = {'Authorization': token, HEADER: request_id.get(), **opciones.pop('headers', {})}
     try:
         # Margen amplio: Render puede tardar en despertar al backend
