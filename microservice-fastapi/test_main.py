@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from main import app
 from pdf_report import _format_precios, _format_rich_text, build_pdf_buffer
 from request_logging import configure_logging
+from seguridad import django_http
 
 client = TestClient(app, headers={'Authorization': 'Token sesion-valida', 'X-Equipo': 'equipo-1'})
 anonimo = TestClient(app)
@@ -69,7 +70,7 @@ def django(monkeypatch):
         return SimpleNamespace(status_code=codigo, json=lambda: datos)
 
     monkeypatch.setenv('INTERNAL_API_KEY', 'clave-interna')
-    monkeypatch.setattr(requests, 'request', request_falso)
+    monkeypatch.setattr(django_http, 'request', request_falso)
     return estado
 
 
@@ -343,7 +344,8 @@ def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys
 def test_django_receives_the_same_request_id(django):
     response = client.get('/api/micro/blockchain/ledger', headers={'X-Request-ID': 'abc-123'})
     assert response.headers['x-request-id'] == 'abc-123'
-    assert django.request_ids == ['abc-123', 'abc-123']
+    # Only one call: Django already checks the session when it lists the chain
+    assert django.request_ids == ['abc-123']
 
     response = client.get('/api/micro/blockchain/ledger', headers={'X-Request-ID': 'not valid'})
     assert re.fullmatch('[0-9a-f]{32}', response.headers['x-request-id'])
@@ -399,7 +401,7 @@ def test_si_django_no_responde_no_deja_pasar(monkeypatch):
     def sin_conexion(*args, **kwargs):
         raise requests.exceptions.ConnectionError
 
-    monkeypatch.setattr(requests, 'request', sin_conexion)
+    monkeypatch.setattr(django_http, 'request', sin_conexion)
     assert client.get('/api/micro/blockchain/ledger').status_code == 503
 
 

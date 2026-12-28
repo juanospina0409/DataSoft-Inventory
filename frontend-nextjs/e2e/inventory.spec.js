@@ -34,6 +34,40 @@ test('the demo account can browse but not edit', async ({ page }) => {
   await expect(page.getByTitle('Editar')).toHaveCount(0);
 });
 
+test('opening the app wakes FastAPI only once', async ({ page }) => {
+  let calls = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith(':8001/health')) calls += 1;
+  });
+  await logIn(page, DEMO);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.locator('.nav-links').getByRole('link', { name: 'Productos' }).click();
+  await expect(page.getByRole('heading', { name: 'Productos', exact: true })).toBeVisible();
+  expect(calls).toBe(1);
+});
+
+test('going back to a page does not load its data again', async ({ page }) => {
+  await logIn(page, DEMO);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  const requests = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().includes('/api/'))
+      requests.push(new URL(request.url()).pathname);
+  });
+  const open = async (link, heading) => {
+    await page.locator('.nav-links').getByRole('link', { name: link }).click();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await expect(page.getByText(/^Cargando/)).toHaveCount(0);
+  };
+
+  await open('Empresas', 'Empresas');
+  await open('Productos', 'Productos');
+  await open('Inventario', 'Inventario de Productos');
+  await open('Empresas', 'Empresas');
+  await open('Productos', 'Productos');
+  expect(requests).toEqual(['/api/empresas/', '/api/productos/']);
+});
+
 test('logging out also ends the session on the server', async ({ page, request }) => {
   await logIn(page, DEMO);
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
@@ -139,12 +173,18 @@ test('a visitor registers and manages their own company and product', async ({ p
   });
 
   await test.step('deleting the company also deletes its products', async () => {
-    await page.goto('/empresas');
+    // Through the menu, without reloading: the products already loaded must not appear again
+    const menu = page.locator('.nav-links');
+    const product = page.locator('tr', { hasText: CODE });
+    await page.goto('/productos');
+    await expect(product).toHaveCount(1);
+    await menu.getByRole('link', { name: 'Empresas' }).click();
     const row = page.locator('tr', { hasText: NIT });
     await row.getByTitle('Eliminar').click();
     await expect(row).toHaveCount(0);
-    await page.goto('/productos');
+    await menu.getByRole('link', { name: 'Productos' }).click();
+    await expect(page.getByRole('heading', { name: 'Productos', exact: true })).toBeVisible();
     await expect(page.getByText('Cargando listado...')).toBeHidden();
-    await expect(page.locator('tr', { hasText: CODE })).toHaveCount(0);
+    await expect(product).toHaveCount(0);
   });
 });

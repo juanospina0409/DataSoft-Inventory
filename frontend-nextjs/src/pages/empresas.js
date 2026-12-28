@@ -8,10 +8,9 @@ import OwnBadge from '../components/OwnBadge';
 import { EmptyState, Loading } from '../components/Placeholders';
 import RowActions from '../components/RowActions';
 import { django } from '../lib/api';
+import { loadCompanies } from '../lib/loaders';
 import { useUser } from '../lib/session';
 import { useLoader } from '../lib/useLoader';
-
-const loadCompanies = () => django('/api/empresas/');
 
 export default function Empresas() {
   const { isAdmin } = useUser();

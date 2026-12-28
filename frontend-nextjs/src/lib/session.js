@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clearCache } from './cache';
 
 export const getToken = () => localStorage.getItem('token');
 
@@ -18,6 +19,7 @@ export function startSession(data) {
 export function endSession() {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
+  clearCache(); // The next user must not see what this one loaded
 }
 
 function readUser() {

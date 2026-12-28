@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pdf_report import build_pdf_buffer
 from request_logging import assign_request_id, configure_logging, logger
 from schemas import AISuggestDTO, EmailSendDTO
-from seguridad import Sesion, consumir_uso, fetch_audit_chain, fetch_products
+from seguridad import Sesion, UncheckedSession, consumir_uso, fetch_audit_chain, fetch_products
 from service_errors import ServiceError, require_setting
 
 configure_logging()
@@ -40,6 +40,8 @@ app.add_middleware(
     allow_origin_regex=r'https://datasoft-inventory-[a-z0-9-]+-dev-rok\.vercel\.app',
     allow_methods=['GET', 'POST'],
     allow_headers=['Authorization', 'Content-Type', 'X-Equipo'],
+    # Seconds that the browser remembers these permissions (Chrome's maximum) instead of asking again
+    max_age=7200,
 )
 
 # La página muestra los más recientes; la verificación siempre recorre toda la cadena
@@ -97,7 +99,7 @@ def ai_suggest_description(dto: AISuggestDTO, request: Request, sesion: Sesion):
 
 # Libro Criptográfico de Auditoría (Blockchain)
 @app.get('/api/micro/blockchain/ledger')
-def get_blockchain_ledger(sesion: Sesion):
+def get_blockchain_ledger(sesion: UncheckedSession):
     """Verifica la cadena completa que escribe Django y devuelve los bloques más recientes."""
     bloques, sealed = fetch_audit_chain(sesion)
     cadena = [Bloque(**bloque) for bloque in bloques]

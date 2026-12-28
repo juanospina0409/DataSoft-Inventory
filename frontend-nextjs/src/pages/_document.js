@@ -1,9 +1,13 @@
 import { Html, Head, Main, NextScript } from 'next/document';
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL;
+
 export default function Document() {
   return (
     <Html lang="es">
       <Head>
+        {/* Every page calls the API: connecting while the scripts load saves time later */}
+        {API_URL && <link rel="preconnect" href={API_URL} crossOrigin="anonymous" />}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

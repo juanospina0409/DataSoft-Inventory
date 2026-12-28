@@ -9,21 +9,16 @@ import PriceList from '../components/PriceList';
 import ProductForm from '../components/ProductForm';
 import RowActions from '../components/RowActions';
 import { django } from '../lib/api';
+import { loadCompanies, loadProducts } from '../lib/loaders';
 import { useUser } from '../lib/session';
 import { useLoader } from '../lib/useLoader';
 
-const loadCatalog = async () => {
-  const [products, companies] = await Promise.all([
-    django('/api/productos/'),
-    django('/api/empresas/'),
-  ]);
-  return { products, companies };
-};
-
 export default function Productos() {
   const { isAdmin } = useUser();
-  const { data, loading, error, reload } = useLoader(loadCatalog, { products: [], companies: [] });
-  const { products, companies } = data;
+  const { data: products, loading, error, reload } = useLoader(loadProducts, []);
+  // Only the form uses them, and only administrators can open it
+  const companyList = useLoader(isAdmin ? loadCompanies : null, []);
+  const companies = companyList.data;
   const [form, setForm] = useState(null); // { product } while the window is open
   const [selectedIds, setSelectedIds] = useState([]);
 
@@ -93,7 +88,11 @@ export default function Productos() {
                 <span>Eliminar Seleccionados ({selectedIds.length})</span>
               </button>
             )}
-            <button onClick={openCreateForm} className="btn btn-primary btn-auto">
+            <button
+              onClick={openCreateForm}
+              className="btn btn-primary btn-auto"
+              disabled={companyList.loading}
+            >
               <Plus size={18} />
               <span>Registrar Producto</span>
             </button>
@@ -101,7 +100,7 @@ export default function Productos() {
         )}
       </div>
 
-      <Alert>{error}</Alert>
+      <Alert>{error || companyList.error}</Alert>
 
       {loading ? (
         <Loading>Cargando listado...</Loading>

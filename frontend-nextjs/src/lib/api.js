@@ -1,3 +1,4 @@
+import { clearCache } from './cache';
 import { endSession, getToken } from './session';
 
 const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -72,8 +73,14 @@ async function send(url, { method = 'GET', body, headers } = {}) {
 
 /** Calls the Django API and returns its JSON. Throws an ApiError if it fails. */
 export async function django(path, options) {
-  const response = await send(`${DJANGO_URL}${path}`, options);
-  return response.status === 204 ? null : response.json();
+  try {
+    const response = await send(`${DJANGO_URL}${path}`, options);
+    return response.status === 204 ? null : await response.json();
+  } finally {
+    // Any change can affect several lists: deleting a company also deletes its products. Even if it
+    // fails, because the server may have saved it before the connection was lost
+    if (options?.method && options.method !== 'GET') clearCache();
+  }
 }
 
 // Identifies this browser to count the daily uses of the AI and the email. It can be
@@ -90,6 +97,12 @@ function deviceId() {
 
 const sendToFastapi = (path, options) =>
   send(`${FASTAPI_URL}${path}`, { ...options, headers: { 'X-Equipo': deviceId() } });
+
+/**
+ * Render suspends FastAPI when nobody uses it, and starting it takes about 15 seconds. Calling it
+ * when the app opens makes it ready by the time the user needs it.
+ */
+export const wakeFastapi = () => fetch(`${FASTAPI_URL}/health`).catch(() => {});
 
 /** Calls the FastAPI microservice and returns its JSON. Throws an ApiError if it fails. */
 export async function fastapi(path, options) {
