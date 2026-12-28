@@ -98,6 +98,12 @@ function deviceId() {
 const sendToFastapi = (path, options) =>
   send(`${FASTAPI_URL}${path}`, { ...options, headers: { 'X-Equipo': deviceId() } });
 
+/**
+ * Render suspends FastAPI when nobody uses it, and starting it takes about 15 seconds. Calling it
+ * when the app opens makes it ready by the time the user needs it.
+ */
+export const wakeFastapi = () => fetch(`${FASTAPI_URL}/health`).catch(() => {});
+
 /** Calls the FastAPI microservice and returns its JSON. Throws an ApiError if it fails. */
 export async function fastapi(path, options) {
   return (await sendToFastapi(path, options)).json();

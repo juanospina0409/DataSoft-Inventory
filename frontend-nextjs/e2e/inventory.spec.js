@@ -34,6 +34,18 @@ test('the demo account can browse but not edit', async ({ page }) => {
   await expect(page.getByTitle('Editar')).toHaveCount(0);
 });
 
+test('opening the app wakes FastAPI only once', async ({ page }) => {
+  let calls = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith(':8001/health')) calls += 1;
+  });
+  await logIn(page, DEMO);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.locator('.nav-links').getByRole('link', { name: 'Productos' }).click();
+  await expect(page.getByRole('heading', { name: 'Productos', exact: true })).toBeVisible();
+  expect(calls).toBe(1);
+});
+
 test('going back to a page does not load its data again', async ({ page }) => {
   await logIn(page, DEMO);
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();

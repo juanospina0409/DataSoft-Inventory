@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Navbar from './Navbar';
+import { wakeFastapi } from '../lib/api';
 import { hasSession } from '../lib/session';
 
 const PUBLIC_PAGES = ['/login', '/register'];
@@ -16,6 +17,7 @@ export default function Layout({ children }) {
   const [ready, setReady] = useState(() => !isFirstPage && hasSession() !== isPublicPage);
 
   useEffect(() => {
+    if (isFirstPage) wakeFastapi();
     isFirstPage = false;
     // In a microtask, because an effect must not change the state synchronously
     queueMicrotask(() => {
