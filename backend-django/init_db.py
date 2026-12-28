@@ -10,9 +10,14 @@ from inventario.models import UsuarioModel
 
 
 def setup_admin():
-    """Crea el administrador, o le asigna contraseña si no tiene una válida."""
+    """Crea el administrador, o le asigna contraseña si no tiene una válida.
+
+    To change it later: set the new ADMIN_PASSWORD and ADMIN_PASSWORD_RESET=true, deploy, and
+    remove ADMIN_PASSWORD_RESET. It is not compared on every start because hashing is slow.
+    """
     admin = UsuarioModel.objects.filter(correo='admin@datatest.com').first()
-    if admin and admin.has_usable_password():
+    reset = os.environ.get('ADMIN_PASSWORD_RESET', '').lower() == 'true'
+    if admin and admin.has_usable_password() and not reset:
         return
 
     password = os.environ.get('ADMIN_PASSWORD')
@@ -23,6 +28,7 @@ def setup_admin():
     if admin:
         admin.set_password(password)
         admin.save(update_fields=['password'])
+        admin.sessions.all().delete()  # Whoever knew the old password is logged out
     else:
         UsuarioModel.objects.create_superuser('admin@datatest.com', password)
     print('Contraseña de admin@datatest.com configurada desde ADMIN_PASSWORD.')

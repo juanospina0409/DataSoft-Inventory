@@ -1,7 +1,7 @@
 fastapi
-uvicorn
-reportlab
 pydantic[email]
 python-dotenv
-python-multipart
+reportlab
 requests
+tzdata
+uvicorn

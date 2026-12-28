@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 from django.db import models
+from django.utils import timezone
 
 
 # ==========================================
@@ -100,17 +103,6 @@ class UsuarioModel(AbstractBaseUser):
     def __str__(self):
         return f'{self.correo} - {self.rol}'
 
-    # Permisos necesarios para el panel de administración de Django (si decides usarlo)
-    def has_perm(self, perm, obj=None):
-        return True
-
-    def has_module_perms(self, app_label):
-        return True
-
-    @property
-    def is_staff(self):
-        return self.is_admin
-
 
 # ==========================================
 # 4. USO DIARIO DE SERVICIOS EXTERNOS
@@ -196,3 +188,22 @@ class AuditSealModel(models.Model):
 
     def __str__(self):
         return f'Sello en el bloque #{self.index}'
+
+
+class SessionModel(models.Model):
+    """One per login, so that logging out on one device does not affect the others. Only the hash
+    of the token is stored: a copy of this table is not enough to impersonate anyone."""
+
+    token_hash = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='sessions')
+    created = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = 'sessions'
+
+    def __str__(self):
+        return f'{self.user} - {self.created:%Y-%m-%d %H:%M}'
+
+    @property
+    def expires(self):
+        return self.created + timedelta(days=settings.DIAS_SESION)

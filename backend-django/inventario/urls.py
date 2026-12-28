@@ -7,8 +7,8 @@ from .uso import registrar_uso
 from .views import (
     EmpresaViewSet,
     ProductoViewSet,
-    health_check,
     login_usuario,
+    logout,
     obtener_perfil,
     registrar_usuario,
     summary,
@@ -23,6 +23,7 @@ urlpatterns = [
     path('', include(router.urls)),
     path('auth/register/', registrar_usuario, name='registrar_usuario'),
     path('auth/login/', login_usuario, name='login_usuario'),
+    path('auth/logout/', logout, name='logout'),
     path('auth/me/', obtener_perfil, name='obtener_perfil'),
     path('summary/', summary, name='summary'),
     path('auditoria/', listar_bloques, name='listar_bloques'),
@@ -30,5 +31,4 @@ urlpatterns = [
     path('copias/diaria/', copia_diaria, name='copia_diaria'),
     path('copias/<int:pk>/restaurar/', restaurar_copia, name='restaurar_copia'),
     path('uso/<str:servicio>/', registrar_uso, name='registrar_uso'),
-    path('api/health/', health_check, name='health_check'),
 ]

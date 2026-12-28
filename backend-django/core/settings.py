@@ -10,7 +10,6 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
-import sys
 from pathlib import Path
 
 import environ
@@ -21,40 +20,31 @@ env = environ.Env()
 BASE_DIR = Path(__file__).resolve().parent.parent
 environ.Env.read_env(env_file=str(BASE_DIR.parent / '.env'))
 SECRET_KEY = env('DJANGO_SECRET_KEY')
-# Configuración para enlazar la capa de dominio
-DOMAIN_PATH = BASE_DIR.parent / 'domain-package'
-
-if str(DOMAIN_PATH) not in sys.path:
-    sys.path.append(str(DOMAIN_PATH))
-
-# Configuración estándar que Django necesita para arrancar internamente
-DJANGO_BASE_DIR = Path(__file__).resolve().parent.parent
 
 # DEBUG NO EJECUTAR EN PRODUCCIÓN
 DEBUG = False
 
 ALLOWED_HOSTS = env.list(
     'ALLOWED_HOSTS',
-    default=[
-        'backend-django-3dq5.onrender.com',
-        'localhost',
-        '127.0.0.1',
-        '*',  # Si se prefiere permitir cualquier host durante la prueba
-    ],
+    # 'backend' is the name that FastAPI uses inside Docker Compose
+    default=['backend-django-3dq5.onrender.com', 'localhost', '127.0.0.1', 'backend'],
 )
+
+# Render receives the HTTPS traffic and tells Django with this header
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Browsers remember for a year that this API only works over HTTPS. Not sent over HTTP, as in local
+SECURE_HSTS_SECONDS = 365 * 24 * 60 * 60
+CSRF_COOKIE_SECURE = True
 
 
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
     'corsheaders',
     'rest_framework',
+    # Replaced by SessionModel, but migrations 0003 and 0010 still read its table
     'rest_framework.authtoken',
     'inventario',
 ]
@@ -63,30 +53,12 @@ MIDDLEWARE = [
     'core.request_logging.RequestIDMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
 ROOT_URLCONF = 'core.urls'
-
-TEMPLATES = [
-    {
-        'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
-        'APP_DIRS': True,
-        'OPTIONS': {
-            'context_processors': [
-                'django.template.context_processors.request',
-                'django.contrib.auth.context_processors.auth',
-                'django.contrib.messages.context_processors.messages',
-            ],
-        },
-    },
-]
 
 WSGI_APPLICATION = 'core.wsgi.application'
 
@@ -101,6 +73,15 @@ DATABASES = {
         'PASSWORD': env('DB_PASSWORD'),
         'HOST': env('DB_HOST'),
         'PORT': env('DB_PORT', default='5432'),
+        # Reuses the connection between requests: opening one to Neon means a TLS handshake each time
+        'CONN_MAX_AGE': 60,
+        'CONN_HEALTH_CHECKS': True,
+        # Outside this machine, the connection must be encrypted
+        'OPTIONS': {
+            'sslmode': env(
+                'DB_SSLMODE', default='prefer' if env('DB_HOST') in ('db', 'localhost', '127.0.0.1') else 'require'
+            )
+        },
     }
 }
 
@@ -158,13 +139,6 @@ USE_I18N = True
 
 USE_TZ = True
 
-
-# Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/6.0/howto/static-files/
-
-STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
-
 # Activar Usuario personalizado
 AUTH_USER_MODEL = 'inventario.UsuarioModel'
 
@@ -176,19 +150,12 @@ CORS_ALLOWED_ORIGINS = env.list(
 )
 CORS_ALLOWED_ORIGIN_REGEXES = [r'^https://datasoft-inventory-[a-z0-9-]+-dev-rok\.vercel\.app$']
 
-# Necesario en Django 4+ para peticiones POST/PUT desde dominios externos (Render/Vercel/Localhost)
-CSRF_TRUSTED_ORIGINS = [
-    'https://backend-django-3dq5.onrender.com',
-    'https://microservice-fastapi.onrender.com',
-    'http://localhost:5173',
-    'http://localhost:3000',
-]
-
 # Configuración de Django Rest Framework
 REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': [
-        'inventario.autenticacion.TokenConVencimiento',
-    ],
+    'DEFAULT_AUTHENTICATION_CLASSES': ['inventario.autenticacion.SessionTokenAuthentication'],
+    # A new endpoint is private unless it says otherwise
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     # Intentos permitidos por IP
     'DEFAULT_THROTTLE_RATES': {
         'login_minuto': '10/min',

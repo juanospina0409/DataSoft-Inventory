@@ -7,5 +7,7 @@ venv
 **/node_modules
 **/.next
 postgres_data
+frontend-nextjs
+presentation
 datasoftean_postgres_data
 .env

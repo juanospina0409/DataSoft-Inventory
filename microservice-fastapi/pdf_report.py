@@ -3,9 +3,10 @@
 import inspect
 import io
 import re
-import time
+from datetime import datetime
 from typing import Dict, List
 from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
 
 from schemas import ProductoDTO
 
@@ -170,10 +171,11 @@ def build_pdf_buffer(productos: List[ProductoDTO]) -> io.BytesIO:
     # Descontar el padding horizontal interno por defecto del Frame (6pt + 6pt) para evitar desbordes
     ancho_util = doc.width - 12
 
+    generated = datetime.now(ZoneInfo('America/Bogota'))
     story.append(Paragraph('Reporte General de Inventario', title_style))
     story.append(
         Paragraph(
-            f'Fecha de generación: {time.strftime("%Y-%m-%d %H:%M:%S")} | Generado por: Sistema de Microservicios',
+            f'Fecha de generación: {generated:%Y-%m-%d %H:%M} (hora de Colombia) | Generado por: Sistema de Microservicios',
             subtitle_style,
         )
     )

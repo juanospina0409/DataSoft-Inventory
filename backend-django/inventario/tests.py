@@ -25,6 +25,7 @@ from .models import (
     CopiaSeguridadModel,
     EmpresaModel,
     ProductoModel,
+    SessionModel,
     UsoServicioModel,
     UsuarioModel,
 )
@@ -168,6 +169,13 @@ class AdministradorInicialTests(ApiTestCase):
         self.configurar('clave-nueva')
         self.assertTrue(self.admin.check_password('clave-nueva'))
         self.assertEqual(self.admin.rol, 'Administrador')
+
+    def test_the_password_can_be_changed_on_purpose_and_ends_the_sessions(self):
+        self.iniciar_sesion('admin@datatest.com')
+        with patch.dict(os.environ, ADMIN_PASSWORD_RESET='true'):
+            self.configurar('clave-nueva')
+        self.assertTrue(self.admin.check_password('clave-nueva'))
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
 
     def test_no_pisa_una_password_ya_configurada(self):
         self.configurar('otra-clave')
@@ -403,7 +411,9 @@ class DatosPropiosTests(ApiTestCase):
         self.producto_antiguo = ProductoModel.objects.create(codigo='A-1', nombre='Antiguo', empresa=self.antigua)
 
     def como(self, usuario):
-        self.client.force_authenticate(usuario)
+        self.client = self.client_class()
+        if usuario:
+            self.client.force_authenticate(usuario)
 
     def crear(self, usuario, nit='900-1', codigo='P-1'):
         self.como(usuario)
@@ -633,21 +643,45 @@ class CopiasDeSeguridadTests(ApiTestCase):
 
 
 class SesionTests(ApiTestCase):
-    def envejecer(self, dias):
-        Token.objects.update(created=timezone.now() - timedelta(days=dias))
+    def is_accepted(self, token):
+        response = self.client_class().get('/api/auth/me/', headers={'Authorization': f'Token {token}'})
+        return response.status_code == 200
 
-    def test_la_sesion_vence_y_se_renueva_al_entrar(self):
-        primero = self.iniciar_sesion('externo@datatest.com')['token']
-        self.envejecer(6)
-        self.assertEqual(self.client.get('/api/auth/me/').status_code, 200)
-        self.assertEqual(self.iniciar_sesion('externo@datatest.com')['token'], primero)
-        self.assertGreater(Token.objects.get().created, timezone.now() - timedelta(minutes=1))
+    def test_a_session_expires(self):
+        token = self.iniciar_sesion('externo@datatest.com')['token']
+        for days, accepted in ((6, True), (8, False)):
+            SessionModel.objects.update(created=timezone.now() - timedelta(days=days))
+            self.assertEqual(self.is_accepted(token), accepted)
 
-        self.envejecer(8)
-        self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
+        # Logging in again also cleans up the expired one
+        self.iniciar_sesion('externo@datatest.com')
+        self.assertEqual(SessionModel.objects.count(), 1)
+
+    def test_logging_out_only_ends_the_session_of_that_device(self):
+        phone = self.iniciar_sesion('externo@datatest.com')['token']
+        laptop = self.iniciar_sesion('externo@datatest.com')['token']
+        self.assertEqual(self.client.post('/api/auth/logout/').status_code, 204)
+        self.assertEqual((self.is_accepted(phone), self.is_accepted(laptop)), (True, False))
         self.client.credentials()
-        self.assertNotEqual(self.iniciar_sesion('externo@datatest.com')['token'], primero)
-        self.assertEqual(self.client.get('/api/auth/me/').status_code, 200)
+        self.assertEqual(self.client.post('/api/auth/logout/').status_code, 401)
+
+    def test_does_not_store_the_token(self):
+        token = self.iniciar_sesion('externo@datatest.com')['token']
+        self.assertNotIn(token, str(SessionModel.objects.values()))
+
+    def test_an_inactive_account_cannot_continue(self):
+        token = self.iniciar_sesion('externo@datatest.com')['token']
+        UsuarioModel.objects.filter(correo='externo@datatest.com').update(is_active=False)
+        self.assertFalse(self.is_accepted(token))
+
+    def test_the_migration_keeps_the_open_sessions(self):
+        user = UsuarioModel.objects.get(correo='externo@datatest.com')
+        token = Token.objects.create(user=user)
+        Token.objects.update(created=timezone.now() - timedelta(days=5))
+        import_module('inventario.migrations.0010_sessions').keep_open_sessions(apps, None)
+        self.assertTrue(self.is_accepted(token.key))
+        self.assertFalse(Token.objects.exists())
+        self.assertLess(SessionModel.objects.get().created, timezone.now() - timedelta(days=4))
 
     @override_settings(CACHES=CON_CACHE)
     def test_limita_los_intentos_de_login_por_ip(self):
@@ -855,6 +889,23 @@ class DjangoAdminTests(ApiTestCase):
     def test_the_admin_panel_is_not_exposed(self):
         # Its login form has no attempt limit
         self.assertEqual(self.client.get('/admin/login/').status_code, 404)
+
+
+class HostsAndHttpsTests(ApiTestCase):
+    def test_only_accepts_its_own_hosts(self):
+        for host, expected in (
+            ('backend-django-3dq5.onrender.com', 200),
+            ('localhost:10000', 200),
+            ('backend:8000', 200),
+            ('malicious.example', 400),
+        ):
+            with self.subTest(host=host):
+                self.assertEqual(self.client.get('/api/health/', headers={'Host': host}).status_code, expected)
+
+    def test_asks_the_browser_for_https_only_in_production(self):
+        header = 'Strict-Transport-Security'
+        self.assertNotIn(header, self.client.get('/api/health/').headers)
+        self.assertIn(header, self.client.get('/api/health/', headers={'X-Forwarded-Proto': 'https'}).headers)
 
 
 class CorsTests(ApiTestCase):

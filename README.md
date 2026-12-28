@@ -54,7 +54,7 @@ datasoft-inventory/
 | Carpeta | Responsabilidad |
 |---|---|
 | **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa` y `Producto`) y sus reglas de validación, usando **Pydantic**. Django las aplica al crear y editar. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
-| **`backend-django/`** | API REST desarrollada con **Django 6 + Django REST Framework**. Gestiona autenticación con tokens, CRUD de empresas y productos, y persistencia en **PostgreSQL**. Consume `domain-package` a través del `sys.path`. |
+| **`backend-django/`** | API REST desarrollada con **Django 6 + Django REST Framework**. Gestiona autenticación con tokens, CRUD de empresas y productos, y persistencia en **PostgreSQL**. Usa `domain-package` como paquete instalado. |
 | **`microservice-fastapi/`** | Microservicio independiente con **FastAPI**. Proporciona: generación de **reportes PDF** (ReportLab), envío de **emails con adjuntos** (Brevo REST API), sugerencias con **IA Generativa** (Gemini API), y la **verificación del libro de auditoría criptográfico** (Blockchain simplificada con SHA-256). |
 | **`frontend-nextjs/`** | Interfaz de usuario con **Next.js 16 + React 19**. Incluye páginas para login, gestión de empresas, productos, vista de inventario con descarga/envío de PDF, y un copiloto de IA. Usa **Lucide React** para iconografía. |
 
@@ -80,7 +80,7 @@ datasoft-inventory/
 ## Prerrequisitos
 
 - **Python 3.13+** → [python.org](https://www.python.org/downloads/)
-- **Node.js 18+** y **npm** → [nodejs.org](https://nodejs.org/)
+- **Node.js 20.9+** y **npm** → [nodejs.org](https://nodejs.org/)
 - **Docker Desktop** → [docker.com](https://www.docker.com/products/docker-desktop/)
 - **Poetry** (para el paquete de dominio) → [python-poetry.org](https://python-poetry.org/docs/#installation)
 - **Git** → [git-scm.com](https://git-scm.com/)
@@ -113,7 +113,7 @@ Con esto quedan listos la base de datos, los usuarios de prueba y los tres servi
 cd backend-django
 
 # Instalar dependencias
-pip install -r requirements.in
+pip install -e ../domain-package -r requirements.in
 
 # Aplicar migraciones
 python3 manage.py migrate
@@ -161,6 +161,7 @@ Consulta el archivo [`.env.example`](.env.example) como plantilla:
 | `INTERNAL_API_KEY` | Clave compartida entre Django y FastAPI. Sin ella, la IA y el correo quedan desactivados | *(genera una propia)* |
 | `BACKEND_URL` | URL de Django que usa FastAPI. Sin ella, FastAPI no arranca. Sin Docker: `http://127.0.0.1:8000` | `http://backend:8000` |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para IA) | `tu_api_key_aqui` |
+| `GEMINI_MODEL` | Opcional: modelo de Gemini | `gemini-2.5-flash` |
 | `BREVO_API_KEY` | API Key de Brevo (para envío de correos) | `tu_api_key_de_brevo` |
 | `BREVO_SENDER_EMAIL` | Opcional: correo remitente, verificado en Brevo | `reportes@tu-dominio.com` |
 
@@ -269,6 +270,7 @@ npm run dev
 |---|---|---|
 | `POST` | `/api/auth/register/` | Registrar un nuevo usuario |
 | `POST` | `/api/auth/login/` | Iniciar sesión (devuelve token) |
+| `POST` | `/api/auth/logout/` | Cerrar la sesión de este dispositivo |
 | `GET` | `/api/auth/me/` | Obtener perfil del usuario autenticado |
 | `GET/POST` | `/api/empresas/` | Listar / Crear empresas |
 | `GET/PUT/DELETE` | `/api/empresas/{nit}/` | Detalle / Editar / Eliminar empresa |
@@ -301,7 +303,7 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 ## Funcionalidades Principales
 
 - **CRUD de Empresas y Productos** con control de acceso por roles.
-- **Autenticación con tokens** que vencen a los 7 días, contraseñas encriptadas y límite de intentos por IP.
+- **Autenticación con tokens** que vencen a los 7 días, con una sesión por dispositivo, contraseñas encriptadas y límite de intentos por IP.
 - **Roles de usuario**, disponibles en el registro público:
   - `Externo`: solo lectura.
   - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti". Hasta 20 empresas y 100 productos por cuenta.
