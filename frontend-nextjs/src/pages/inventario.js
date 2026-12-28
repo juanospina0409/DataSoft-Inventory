@@ -6,10 +6,9 @@ import Layout from '../components/Layout';
 import { EmptyState, Loading } from '../components/Placeholders';
 import PriceList from '../components/PriceList';
 import SendReportForm from '../components/SendReportForm';
-import { django, fastapiFile } from '../lib/api';
+import { fastapiFile } from '../lib/api';
+import { loadProducts } from '../lib/loaders';
 import { useLoader } from '../lib/useLoader';
-
-const loadProducts = () => django('/api/productos/');
 
 function matches(product, term) {
   return [product.nombre, product.codigo, product.empresa_detalle.nombre].some((text) =>

@@ -28,6 +28,7 @@ const STATUS = {
 };
 
 const loadLedger = () => fastapi('/api/micro/blockchain/ledger');
+const NO_BLOCKS = { chain: [], length: 0 };
 
 function statusOf(ledger, checking, error) {
   if (checking) return 'checking';
@@ -72,7 +73,8 @@ function Block({ block }) {
 }
 
 export default function AuditLedger() {
-  const { data: ledger, loading, error, reload } = useLoader(loadLedger, { chain: [], length: 0 });
+  // Never from the cache: the page promises to verify the chain every time it is opened
+  const { data: ledger, loading, error, reload } = useLoader(loadLedger, NO_BLOCKS, { maxAge: 0 });
   const [refreshing, setRefreshing] = useState(false);
   const checking = loading || refreshing;
   const { color, Icon, text } = STATUS[statusOf(ledger, checking, error)];

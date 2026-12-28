@@ -1,6 +1,7 @@
 """Control de acceso: Django valida la sesión y lleva la cuenta de los usos diarios."""
 
 import os
+from http.cookiejar import DefaultCookiePolicy
 from typing import Annotated
 
 import requests
@@ -10,6 +11,11 @@ from schemas import ProductoDTO
 
 LARGO_MAXIMO_EQUIPO = 64
 
+# Reuses the connection: opening one for each call to Django means a TLS handshake every time
+django_http = requests.Session()
+# It is shared by all users, so it must not keep cookies from one request to the next
+django_http.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+
 
 def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> requests.Response:
     # Se lee en cada llamada porque main.py carga el .env después de importar este módulo
@@ -17,7 +23,7 @@ def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> request
     headers = {'Authorization': token, HEADER: request_id.get(), **opciones.pop('headers', {})}
     try:
         # Margen amplio: Render puede tardar en despertar al backend
-        respuesta = requests.request(metodo, f'{backend}{ruta}', headers=headers, timeout=60, **opciones)
+        respuesta = django_http.request(metodo, f'{backend}{ruta}', headers=headers, timeout=60, **opciones)
     except requests.exceptions.RequestException:
         logger.exception('Could not reach Django')
         raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
@@ -26,10 +32,19 @@ def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> request
     return respuesta
 
 
-def exigir_sesion(authorization: Annotated[str, Header()] = '') -> str:
-    """Devuelve el encabezado de autorización después de comprobarlo con Django."""
+def require_token(authorization: Annotated[str, Header()] = '') -> str:
+    """Only checks that there is a token, not that it is valid."""
     if not authorization:
         raise HTTPException(status_code=401, detail='Debes iniciar sesión para usar esta función.')
+    return authorization
+
+
+# Only for routes whose first call to Django already requires a session: asking twice doubles the wait
+UncheckedSession = Annotated[str, Depends(require_token)]
+
+
+def exigir_sesion(authorization: UncheckedSession) -> str:
+    """Devuelve el encabezado de autorización después de comprobarlo con Django."""
     if _consultar_django('GET', '/api/auth/me/', authorization).status_code != 200:
         raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
     return authorization
