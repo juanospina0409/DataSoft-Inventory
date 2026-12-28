@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import transaction
+from django.db.models.functions import Lower
 from django.http import JsonResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
@@ -63,7 +64,7 @@ class AuditoriaMixin:
 # VIEWSET DE EMPRESA (Con Validación de Dominio y Permisos)
 # ==========================================
 class EmpresaViewSet(AuditoriaMixin, viewsets.ModelViewSet):
-    queryset = EmpresaModel.objects.all()
+    queryset = EmpresaModel.objects.order_by(Lower('nombre'), 'nit')
     serializer_class = EmpresaSerializer
     permission_classes = [PermisoInventario]
     nombre_auditoria = 'EMPRESA'
@@ -85,7 +86,8 @@ class EmpresaViewSet(AuditoriaMixin, viewsets.ModelViewSet):
 # 2. VIEWSET DE PRODUCTO
 # ==========================================
 class ProductoViewSet(AuditoriaMixin, viewsets.ModelViewSet):
-    queryset = ProductoModel.objects.select_related('empresa')
+    # Same order as the PDF report. The ID breaks ties, so that the order is always the same
+    queryset = ProductoModel.objects.select_related('empresa').order_by(Lower('empresa__nombre'), Lower('codigo'), 'pk')
     serializer_class = ProductoSerializer
     permission_classes = [PermisoInventario]
     nombre_auditoria = 'PRODUCTO'

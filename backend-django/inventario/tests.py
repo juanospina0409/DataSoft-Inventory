@@ -254,6 +254,27 @@ class InventarioTests(ApiTestCase):
         self.assertEqual((response.status_code, response.data['telefono']), (200, '300'))
         self.assertEqual(self.client.patch('/api/empresas/900-1/', {'nombre': 'D'}, format='json').status_code, 400)
 
+    def test_lists_are_alphabetical_and_editing_does_not_move_a_record(self):
+        for nit, nombre in (('3', 'Zeta'), ('2', 'alfa'), ('4', 'Beta'), ('1', 'Alfa')):
+            company = EmpresaModel.objects.create(nit=nit, nombre=nombre, direccion='-', telefono='-')
+            for codigo in ('b', 'A', 'C'):
+                ProductoModel.objects.create(codigo=f'{codigo}-{nit}', nombre='-', empresa=company)
+
+        def listed(url, field):
+            return [record[field] for record in self.client.get(url).data]
+
+        # Upper and lower case count as the same letter
+        companies = ['1', '2', '4', '3']
+        products = ['A-1', 'A-2', 'b-1', 'b-2', 'C-1', 'C-2', 'A-4', 'b-4', 'C-4', 'A-3', 'b-3', 'C-3']
+        self.assertEqual(listed('/api/empresas/', 'nit'), companies)
+        self.assertEqual(listed('/api/productos/', 'codigo'), products)
+
+        # PostgreSQL usually moves an updated row to the end when no order is requested
+        EmpresaModel.objects.filter(nit='1').update(telefono='300')
+        ProductoModel.objects.filter(codigo='A-1').update(cantidad=9)
+        self.assertEqual(listed('/api/empresas/', 'nit'), companies)
+        self.assertEqual(listed('/api/productos/', 'codigo'), products)
+
     def test_changing_the_nit_does_not_create_a_second_company(self):
         self.crear_empresa()
         response = self.client.put('/api/empresas/900-1/', {**EMPRESA, 'nit': '900-2'}, format='json')
