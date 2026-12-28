@@ -295,6 +295,19 @@ class InventarioTests(ApiTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(ProductoModel.objects.get().precios, {'USD': 350.0, 'COP': 1400000.0})
 
+    def test_rejects_a_description_that_is_too_long(self):
+        self.crear_empresa()
+        for length, expected in ((5000, 201), (5001, 400)):
+            product = datos_producto(codigo=f'P-{length}', caracteristicas='x' * length)
+            self.assertEqual(self.client.post('/api/productos/', product, format='json').status_code, expected)
+
+    def test_summary_counts_the_records(self):
+        self.crear_empresa()
+        self.client.post('/api/productos/', datos_producto(), format='json')
+        self.assertEqual(self.client.get('/api/summary/').data, {'empresas': 1, 'productos': 1})
+        self.client.credentials()
+        self.assertEqual(self.client.get('/api/summary/').status_code, 401)
+
     def test_accepts_a_price_of_zero(self):
         self.crear_empresa()
         response = self.client.post('/api/productos/', datos_producto(precios={'COP': 0}), format='json')
@@ -470,6 +483,27 @@ class DatosPropiosTests(ApiTestCase):
         self.assertEqual(respuesta.status_code, 403)
         self.assertIn('otras personas', respuesta.data['detail'])
         self.assertEqual(ProductoModel.objects.count(), 3)
+
+    @override_settings(MAX_RECORDS_PER_USER={'empresas': 1, 'productos': 2})
+    def test_each_administrator_has_a_limit_of_records(self):
+        def create(user, number):
+            self.como(user)
+            company = self.client.post('/api/empresas/', {**EMPRESA, 'nit': f'9-{number}'}, format='json')
+            product = datos_producto(codigo=f'L-{number}', empresa=self.antigua.nit)
+            return company, self.client.post('/api/productos/', product, format='json')
+
+        self.assertEqual([r.status_code for r in create(self.ana, 1)], [201, 201])
+        company, product = create(self.ana, 2)
+        self.assertEqual((company.status_code, product.status_code), (403, 201))
+        self.assertIn('máximo de 1 empresas', company.data['detail'])
+        self.assertEqual(create(self.ana, 3)[1].status_code, 403)
+
+        # Deleting makes room again, and the limit of one account does not affect the others
+        self.client.delete(f'/api/productos/{product.data["id"]}/')
+        self.assertEqual(create(self.ana, 4)[1].status_code, 201)
+        self.assertEqual([r.status_code for r in create(self.luis, 5)], [201, 201])
+        for number in (6, 7, 8):
+            self.assertEqual([r.status_code for r in create(self.principal, number)], [201, 201])
 
     def test_eliminar_la_cuenta_conserva_sus_datos(self):
         self.crear(self.ana)

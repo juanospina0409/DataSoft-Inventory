@@ -1,20 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import Head from 'next/head';
+import { RotateCcw } from 'lucide-react';
+import Alert from '../components/Alert';
 import Layout from '../components/Layout';
-import { AlertCircle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Loading } from '../components/Placeholders';
+import { django } from '../lib/api';
+import { useLoader } from '../lib/useLoader';
 
-const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
 const MAX_HOURS_WITHOUT_BACKUP = 48;
-
-function llamar(ruta, method = 'GET') {
-  return fetch(`${DJANGO_URL}/api/copias/${ruta}`, {
-    method,
-    headers: { Authorization: `Token ${localStorage.getItem('token')}` },
-  });
-}
-
-const formatearFecha = (fecha) =>
-  new Date(fecha).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' });
 
 /** Date of the last daily backup, only if it is too old. The list comes newest first. */
 function findOverdueBackup(backups) {
@@ -23,65 +16,37 @@ function findOverdueBackup(backups) {
   return hours > MAX_HOURS_WITHOUT_BACKUP ? last.creada : null;
 }
 
+const loadBackups = async () => {
+  const backups = await django('/api/copias/');
+  return { backups, overdueSince: findOverdueBackup(backups) };
+};
+
+const formatDate = (date) =>
+  new Date(date).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' });
+
 export default function Copias() {
-  const [copias, setCopias] = useState([]);
-  const [overdueSince, setOverdueSince] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [restaurando, setRestaurando] = useState(null);
-  const [estado, setEstado] = useState(null); // { tipo: 'success' | 'danger', msg: '' }
+  const { data, loading, error, reload } = useLoader(loadBackups, { backups: [] });
+  const { backups, overdueSince } = data;
+  const [restoringId, setRestoringId] = useState(null);
+  const [status, setStatus] = useState(null); // { type, message }
 
-  const fetchCopias = useCallback(async () => {
+  const handleRestore = async (backup) => {
+    const question = `¿Restaurar la copia del ${formatDate(backup.creada)}? Se recuperará lo eliminado y se desharán los cambios posteriores. Lo que se creó después no se borra.`;
+    if (!confirm(question)) return;
+
+    setRestoringId(backup.id);
+    setStatus(null);
     try {
-      const res = await llamar('');
-      const data = await res.json();
-      if (res.ok) {
-        setCopias(data);
-        setOverdueSince(findOverdueBackup(data));
-      } else {
-        setEstado({ tipo: 'danger', msg: data.detail || 'No se pudieron cargar las copias' });
-      }
+      const { omitidos } = await django(`/api/copias/${backup.id}/restaurar/`, { method: 'POST' });
+      const skipped = omitidos.length
+        ? ` No se restauraron estos códigos porque ahora los usa otro producto: ${omitidos.join(', ')}.`
+        : '';
+      setStatus({ type: 'success', message: `Copia restaurada.${skipped}` });
+      reload();
     } catch (err) {
-      console.error(err);
-      setEstado({ tipo: 'danger', msg: 'Error de conexión con el backend' });
+      setStatus({ type: 'danger', message: err.message });
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      fetchCopias();
-    });
-  }, [fetchCopias]);
-
-  const handleRestaurar = async (copia) => {
-    if (
-      !confirm(
-        `¿Restaurar la copia del ${formatearFecha(copia.creada)}? Se recuperará lo eliminado y se desharán los cambios posteriores. Lo que se creó después no se borra.`
-      )
-    ) {
-      return;
-    }
-
-    setRestaurando(copia.id);
-    setEstado(null);
-    try {
-      const res = await llamar(`${copia.id}/restaurar/`, 'POST');
-      const data = await res.json();
-      if (res.ok) {
-        const omitidos = data.omitidos.length
-          ? ` No se restauraron estos códigos porque ahora los usa otro producto: ${data.omitidos.join(', ')}.`
-          : '';
-        setEstado({ tipo: 'success', msg: `Copia restaurada.${omitidos}` });
-        fetchCopias();
-      } else {
-        setEstado({ tipo: 'danger', msg: data.detail || 'No se pudo restaurar la copia' });
-      }
-    } catch (err) {
-      console.error(err);
-      setEstado({ tipo: 'danger', msg: 'Error de conexión con el backend' });
-    } finally {
-      setRestaurando(null);
+      setRestoringId(null);
     }
   };
 
@@ -102,31 +67,19 @@ export default function Copias() {
       </div>
 
       {overdueSince && (
-        <div className="alert alert-danger">
-          <AlertCircle size={18} />
-          <span>
-            La última copia diaria se hizo el {formatearFecha(overdueSince)}, hace más de{' '}
-            {MAX_HOURS_WITHOUT_BACKUP} horas. Revisa en GitHub Actions que la tarea «Copia de
-            seguridad diaria» siga activa.
-          </span>
-        </div>
+        <Alert>
+          La última copia diaria se hizo el {formatDate(overdueSince)}, hace más de{' '}
+          {MAX_HOURS_WITHOUT_BACKUP} horas. Revisa en GitHub Actions que la tarea «Copia de
+          seguridad diaria» siga activa.
+        </Alert>
       )}
-
-      {estado && (
-        <div className={`alert alert-${estado.tipo}`}>
-          {estado.tipo === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          <span>{estado.msg}</span>
-        </div>
-      )}
+      <Alert>{error}</Alert>
+      <Alert type={status?.type}>{status?.message}</Alert>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-          Cargando copias...
-        </div>
-      ) : copias.length === 0 ? (
-        <p style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-          Todavía no hay copias. La primera se creará esta madrugada.
-        </p>
+        <Loading>Cargando copias...</Loading>
+      ) : backups.length === 0 ? (
+        !error && <Loading>Todavía no hay copias.</Loading>
       ) : (
         <div className="table-container">
           <div className="table-responsive">
@@ -137,28 +90,25 @@ export default function Copias() {
                   <th>Tipo</th>
                   <th>Empresas</th>
                   <th>Productos</th>
-                  <th style={{ textAlign: 'right' }}>Acciones</th>
+                  <th className="cell-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                {copias.map((copia) => (
-                  <tr key={copia.id}>
-                    <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>
-                      {formatearFecha(copia.creada)}
-                    </td>
-                    <td>{copia.tipo}</td>
-                    <td>{copia.total_empresas}</td>
-                    <td>{copia.total_productos}</td>
+                {backups.map((backup) => (
+                  <tr key={backup.id}>
+                    <td className="cell-name">{formatDate(backup.creada)}</td>
+                    <td>{backup.tipo}</td>
+                    <td>{backup.total_empresas}</td>
+                    <td>{backup.total_productos}</td>
                     <td>
-                      <div className="action-buttons" style={{ justifyContent: 'flex-end' }}>
+                      <div className="action-buttons row-actions">
                         <button
-                          onClick={() => handleRestaurar(copia)}
+                          onClick={() => handleRestore(backup)}
                           className="btn btn-outline btn-sm"
-                          style={{ width: 'auto' }}
-                          disabled={restaurando !== null}
+                          disabled={restoringId !== null}
                         >
                           <RotateCcw size={14} />
-                          <span>{restaurando === copia.id ? 'Restaurando...' : 'Restaurar'}</span>
+                          <span>{restoringId === backup.id ? 'Restaurando...' : 'Restaurar'}</span>
                         </button>
                       </div>
                     </td>

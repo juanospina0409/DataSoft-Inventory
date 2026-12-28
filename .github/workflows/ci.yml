@@ -194,11 +194,77 @@ jobs:
           docker logs app
           exit 1
 
+  e2e:
+    name: End to end · Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      DJANGO_SECRET_KEY: solo-para-el-ci-no-es-una-clave-real-0123456789
+      DB_NAME: ci
+      DB_USER: ci
+      DB_PASSWORD: ci
+      DB_HOST: localhost
+      BACKEND_URL: http://localhost:8000
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_FASTAPI_URL: http://localhost:8001
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the Python and Node versions from the Dockerfiles
+        id: version
+        run: |
+          echo "python=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' backend-django/Dockerfile)" >> "$GITHUB_OUTPUT"
+          echo "node=$(sed -nE 's/^FROM node:([0-9.]+).*/\1/p' frontend-nextjs/Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.version.outputs.python }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.version.outputs.node }}
+          cache: npm
+          cache-dependency-path: frontend-nextjs/package-lock.json
+      - name: Install dependencies
+        run: |
+          pip install -e domain-package -r backend-django/requirements.in -r microservice-fastapi/requirements.in
+          npm --prefix frontend-nextjs ci
+          npm --prefix frontend-nextjs exec -- playwright install --with-deps chromium
+      - name: Start the three services
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          (cd backend-django && python init_db.py && exec gunicorn core.wsgi:application --bind 0.0.0.0:8000) > "$RUNNER_TEMP/logs/django.log" 2>&1 &
+          (cd microservice-fastapi && exec uvicorn main:app --port 8001) > "$RUNNER_TEMP/logs/fastapi.log" 2>&1 &
+          npm --prefix frontend-nextjs run build
+          (cd frontend-nextjs && exec npx next start -p 3000) > "$RUNNER_TEMP/logs/next.log" 2>&1 &
+          for url in http://localhost:8000/api/health/ http://localhost:8001/health http://localhost:3000/login; do
+            curl --fail --silent --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors "$url"
+          done
+      - run: npm run test:e2e
+        working-directory: frontend-nextjs
+      - name: Show the logs of the services
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP"/logs/*.log
+
   ci:
     # Único check que hay que marcar como obligatorio en GitHub
     name: CI completo
     if: always()
-    needs: [python-estilo, django, fastapi, frontend, docker]
+    needs: [python-estilo, django, fastapi, frontend, docker, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

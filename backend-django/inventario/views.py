@@ -1,10 +1,11 @@
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import transaction
 from django.http import JsonResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .auditoria import registrar
@@ -30,7 +31,17 @@ class AuditoriaMixin:
     def describir(self, instance):
         raise NotImplementedError
 
+    def check_limit(self):
+        user = self.request.user
+        records = self.queryset.model._meta.db_table
+        limit = settings.MAX_RECORDS_PER_USER[records]
+        if not user.is_admin and self.queryset.filter(creado_por=user).count() >= limit:
+            raise PermissionDenied(
+                f'Llegaste al máximo de {limit} {records} por cuenta. Elimina alguno para continuar.'
+            )
+
     def perform_create(self, serializer):
+        self.check_limit()
         with transaction.atomic():
             instance = serializer.save(creado_por=self.request.user)
             registrar(f'CREAR_{self.nombre_auditoria}', self.describir(instance), self.request.user)
@@ -135,3 +146,10 @@ def obtener_perfil(request):
     if not request.user.is_authenticated:
         return Response({'error': 'No autenticado'}, status=status.HTTP_401_UNAUTHORIZED)
     return Response({'correo': request.user.correo, 'rol': request.user.rol}, status=status.HTTP_200_OK)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def summary(request):
+    """Totals for the dashboard, which used to download every record just to count them."""
+    return Response({'empresas': EmpresaModel.objects.count(), 'productos': ProductoModel.objects.count()})

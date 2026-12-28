@@ -195,6 +195,19 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
   ```
   Cubren generación de PDF, envío de correo, sugerencia de IA y libro de auditoría.
 
+### Pruebas de extremo a extremo
+
+Recorren en un navegador real el registro, el CRUD, la descarga del PDF y la auditoría. Necesitan los tres servicios en ejecución (`docker compose up`):
+
+```bash
+cd frontend-nextjs
+npm install                       # Solo la primera vez
+npx playwright install chromium   # Solo la primera vez
+npm run test:e2e
+```
+
+> Cada ejecución crea una cuenta. Como se permiten 10 registros diarios por IP, después de 10 ejecuciones en un día la prueba de registro falla.
+
 ### Registros (logs)
 
 Django y FastAPI escriben cada evento en la consola como una línea JSON. Los errores 500 de Django incluyen su causa en `exception`. El campo `request_id` es el mismo valor del encabezado `X-Request-ID` de la respuesta, y FastAPI se lo envía a Django: sirve para seguir una petición en los dos servicios.
@@ -261,6 +274,7 @@ npm run dev
 | `GET/PUT/DELETE` | `/api/empresas/{nit}/` | Detalle / Editar / Eliminar empresa |
 | `GET/POST` | `/api/productos/` | Listar / Crear productos |
 | `GET/PUT/DELETE` | `/api/productos/{id}/` | Detalle / Editar / Eliminar producto |
+| `GET` | `/api/summary/` | Total de empresas y productos |
 | `GET` | `/api/auditoria/` | Cadena de auditoría completa |
 
 ### Microservicio FastAPI (`http://127.0.0.1:8001`)
@@ -290,7 +304,7 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 - **Autenticación con tokens** que vencen a los 7 días, contraseñas encriptadas y límite de intentos por IP.
 - **Roles de usuario**, disponibles en el registro público:
   - `Externo`: solo lectura.
-  - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti".
+  - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti". Hasta 20 empresas y 100 productos por cuenta.
 - **Cuenta principal** (`admin@datatest.com`): gestiona todos los datos. No se puede obtener desde el registro.
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.

@@ -5,6 +5,7 @@ from pydantic_core import PydanticCustomError
 
 CURRENCIES = ('USD', 'COP', 'EUR')
 MAX_PRICE = 999_999_999_999
+MAX_DESCRIPTION_LENGTH = 5000
 
 
 class Empresa(BaseModel):
@@ -42,6 +43,15 @@ class Producto(BaseModel):
     precios: Dict[str, float] = Field(..., description='Diccionario de precios por moneda')
     cantidad: int = Field(..., ge=0, description='Cantidad disponible en inventario')
     empresa_nit: str
+
+    @field_validator('caracteristicas')
+    @classmethod
+    def validate_caracteristicas(cls, caracteristicas: str) -> str:
+        if len(caracteristicas) > MAX_DESCRIPTION_LENGTH:
+            raise PydanticCustomError(
+                'description_too_long', f'Las características no pueden superar {MAX_DESCRIPTION_LENGTH} caracteres'
+            )
+        return caracteristicas
 
     @field_validator('precios', mode='before')
     @classmethod

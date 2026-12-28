@@ -1,344 +1,148 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Head from 'next/head';
+import { ClipboardList, Download, Search } from 'lucide-react';
+import Alert from '../components/Alert';
 import Layout from '../components/Layout';
+import { EmptyState, Loading } from '../components/Placeholders';
 import PriceList from '../components/PriceList';
-import { llamarMicroservicio, mensajeDeError } from '../lib/microservicio';
-import {
-  ClipboardList,
-  Download,
-  Mail,
-  Send,
-  AlertCircle,
-  CheckCircle2,
-  Search,
-} from 'lucide-react';
+import SendReportForm from '../components/SendReportForm';
+import { django, fastapiFile } from '../lib/api';
+import { useLoader } from '../lib/useLoader';
 
-const DJANGO_URL = process.env.NEXT_PUBLIC_API_URL;
+const loadProducts = () => django('/api/productos/');
+
+function matches(product, term) {
+  return [product.nombre, product.codigo, product.empresa_detalle.nombre].some((text) =>
+    text.toLowerCase().includes(term.toLowerCase())
+  );
+}
+
+function groupByCompany(products) {
+  const groups = new Map();
+  for (const product of products) {
+    const company = product.empresa_detalle.nombre;
+    groups.set(company, [...(groups.get(company) ?? []), product]);
+  }
+  return groups;
+}
+
+function saveFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function Inventario() {
-  const [productos, setProductos] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  // Filtros
+  const { data: products, loading, error } = useLoader(loadProducts, []);
   const [searchTerm, setSearchTerm] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const isEmpty = products.length === 0;
 
-  // Email Form State
-  const [email, setEmail] = useState('');
-  const [emailLoading, setEmailLoading] = useState(false);
-  const [emailStatus, setEmailStatus] = useState(null); // { type: 'success'|'error'|'simulated', msg: '' }
+  const groups = groupByCompany(products.filter((product) => matches(product, searchTerm)));
 
-  useEffect(() => {
-    const fetchProductos = async () => {
-      const token = localStorage.getItem('token');
-      try {
-        const res = await fetch(`${DJANGO_URL}/api/productos/`, {
-          headers: { Authorization: `Token ${token}` },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setProductos(data);
-        } else {
-          setError('Error al obtener la información de inventario');
-        }
-      } catch (err) {
-        setError('Error de conexión con el servidor backend', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProductos();
-  }, []);
-
-  // REQUERIMIENTO d) Descargar Reporte PDF
-  const handleDownloadPDF = async () => {
-    if (productos.length === 0) return;
-
+  const handleDownload = async () => {
+    setDownloading(true);
     try {
-      const res = await llamarMicroservicio('/api/micro/pdf/generate', {});
-
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `reporte_inventario_${new Date().toISOString().slice(0, 10)}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(url);
-      } else {
-        alert(await mensajeDeError(res, 'Error al generar el PDF en el microservicio'));
-      }
+      const pdf = await fastapiFile('/api/micro/pdf/generate', { method: 'POST', body: {} });
+      saveFile(pdf, `reporte_inventario_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (err) {
-      alert('Error de red al conectar con el microservicio de PDF', err);
-    }
-  };
-
-  // REQUERIMIENTO d) Enviar Reporte por Correo
-  const handleSendEmail = async (e) => {
-    e.preventDefault();
-    if (!email || productos.length === 0) return;
-
-    setEmailLoading(true);
-    setEmailStatus(null);
-
-    try {
-      const res = await llamarMicroservicio('/api/micro/email/send-pdf', { email });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        setEmailStatus({
-          type: data.status === 'simulated' ? 'simulated' : 'success',
-          msg: data.message,
-        });
-        setEmail('');
-      } else {
-        setEmailStatus({
-          type: 'error',
-          // FastAPI reports validation errors as a list, which React cannot render
-          msg: typeof data.detail === 'string' ? data.detail : 'Error al enviar el correo',
-        });
-      }
-    } catch (err) {
-      setEmailStatus({
-        type: 'error',
-        msg: 'Error de red al conectar con el microservicio de correos',
-        err,
-      });
+      alert(err.message);
     } finally {
-      setEmailLoading(false);
+      setDownloading(false);
     }
   };
-
-  // Filtrado de productos en tiempo real
-  const filteredProductos = productos.filter((p) => {
-    const term = searchTerm.toLowerCase();
-    const nombre = p.nombre.toLowerCase();
-    const codigo = p.codigo.toLowerCase();
-    const empresa = (p.empresa_detalle ? p.empresa_detalle.nombre : p.empresa).toLowerCase();
-    return nombre.includes(term) || codigo.includes(term) || empresa.includes(term);
-  });
-
-  // Agrupar productos por empresa para mostrarlos estructuradamente
-  const groupedProductos = filteredProductos.reduce((groups, prod) => {
-    const empName = prod.empresa_detalle ? prod.empresa_detalle.nombre : prod.empresa;
-    if (!groups[empName]) {
-      groups[empName] = [];
-    }
-    groups[empName].push(prod);
-    return groups;
-  }, {});
 
   return (
     <Layout>
       <Head>
-        <title>Inventario Consolidade - DataSoft Inventory</title>
+        <title>Inventario Consolidado - DataSoft Inventory</title>
       </Head>
 
-      <div className="page-header" style={{ marginBottom: '2rem' }}>
+      <div className="page-header">
         <div>
           <h1 className="page-title">Inventario de Productos</h1>
           <p className="page-subtitle">
             Reporte consolidado de productos por empresa y exportación de datos
           </p>
         </div>
-
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-          <button
-            onClick={handleDownloadPDF}
-            className="btn btn-secondary"
-            style={{ width: 'auto' }}
-            disabled={productos.length === 0}
-          >
-            <Download size={18} />
-            <span>Descargar PDF</span>
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="alert alert-danger">
-          <AlertCircle size={18} />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Enviar por Correo Formulario */}
-      <div
-        style={{
-          background: 'var(--bg-surface)',
-          backdropFilter: 'var(--glass-blur)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '1rem',
-          padding: '1.5rem',
-          marginBottom: '2rem',
-          boxShadow: 'var(--shadow-lg)',
-        }}
-      >
-        <h3
-          style={{
-            fontSize: '1.1rem',
-            fontWeight: '800',
-            marginBottom: '0.5rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-          }}
+        <button
+          onClick={handleDownload}
+          className="btn btn-secondary btn-auto"
+          disabled={isEmpty || downloading}
         >
-          <Mail size={18} style={{ color: 'var(--primary)' }} />
-          <span>Enviar Reporte por Correo Electrónico</span>
-        </h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1rem' }}>
-          Ingresa un correo electrónico y el microservicio generará el PDF actual y lo enviará vía
-          la API de Brevo.
-        </p>
-
-        {emailStatus && (
-          <div
-            className={`alert ${emailStatus.type === 'error' ? 'alert-danger' : 'alert-success'}`}
-            style={{ padding: '0.75rem 1rem' }}
-          >
-            {emailStatus.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-            <span style={{ fontSize: '0.85rem' }}>{emailStatus.msg}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSendEmail} style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-          <input
-            type="email"
-            className="form-control"
-            style={{ flex: 1, minWidth: '250px' }}
-            placeholder="correo-destino@ejemplo.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            disabled={productos.length === 0 || emailLoading}
-          />
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: 'auto' }}
-            disabled={productos.length === 0 || emailLoading}
-          >
-            <Send size={16} />
-            <span>{emailLoading ? 'Enviando...' : 'Enviar Reporte'}</span>
-          </button>
-        </form>
+          <Download size={18} />
+          <span>{downloading ? 'Generando PDF...' : 'Descargar PDF'}</span>
+        </button>
       </div>
 
-      {/* Buscador */}
+      <Alert>{error}</Alert>
+
+      <SendReportForm disabled={isEmpty} />
+
       <div className="search-wrapper">
         <Search size={18} style={{ color: 'var(--text-muted)' }} />
         <input
           type="text"
           className="search-input"
+          aria-label="Buscar en el inventario"
           placeholder="Buscar por producto, código o empresa..."
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          disabled={productos.length === 0}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          disabled={isEmpty}
         />
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-          Cargando inventario...
-        </div>
-      ) : productos.length === 0 ? (
-        <div
-          style={{
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '1rem',
-            padding: '3rem',
-            textAlign: 'center',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <ClipboardList
-            size={48}
-            style={{ strokeWidth: 1, marginBottom: '1rem', color: 'var(--primary)' }}
-          />
-          <p>No hay inventario registrado en este momento.</p>
-        </div>
-      ) : Object.keys(groupedProductos).length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-          No se encontraron resultados para la búsqueda {searchTerm}.
-        </div>
+        <Loading>Cargando inventario...</Loading>
+      ) : isEmpty ? (
+        <EmptyState icon={ClipboardList}>No hay inventario registrado en este momento.</EmptyState>
+      ) : groups.size === 0 ? (
+        <Loading>No se encontraron resultados para la búsqueda {searchTerm}.</Loading>
       ) : (
-        <div>
-          {Object.entries(groupedProductos).map(([empresa, prods]) => (
-            <div key={empresa} style={{ marginBottom: '2.5rem' }}>
-              <h2
-                style={{
-                  fontSize: '1.25rem',
-                  fontWeight: '800',
-                  color: 'var(--text-main)',
-                  marginBottom: '1rem',
-                  borderBottom: '1px solid var(--border-color)',
-                  paddingBottom: '0.5rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    width: '8px',
-                    height: '18px',
-                    backgroundColor: 'var(--primary)',
-                    borderRadius: '2px',
-                  }}
-                />
-                <span>{empresa}</span>
-                <span
-                  style={{
-                    fontSize: '0.85rem',
-                    fontWeight: '500',
-                    color: 'var(--text-muted)',
-                    marginLeft: '0.5rem',
-                  }}
-                >
-                  ({prods.length} {prods.length === 1 ? 'producto' : 'productos'})
-                </span>
-              </h2>
+        [...groups].map(([company, companyProducts]) => (
+          <section key={company} className="inventory-group">
+            <h2>
+              <span>{company}</span>
+              <span className="inventory-group-count">
+                ({companyProducts.length} {companyProducts.length === 1 ? 'producto' : 'productos'})
+              </span>
+            </h2>
 
-              <div className="table-container">
-                <div className="table-responsive">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: '150px' }}>Código</th>
-                        <th style={{ width: '250px' }}>Nombre de Producto</th>
-                        <th>Características</th>
-                        <th style={{ width: '300px' }}>Precios</th>
-                        <th style={{ width: '150px' }}>Cantidad</th>
+            <div className="table-container">
+              <div className="table-responsive">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '150px' }}>Código</th>
+                      <th style={{ width: '250px' }}>Nombre de Producto</th>
+                      <th>Características</th>
+                      <th style={{ width: '300px' }}>Precios</th>
+                      <th style={{ width: '150px' }}>Cantidad</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {companyProducts.map((product) => (
+                      <tr key={product.id}>
+                        <td className="cell-key">{product.codigo}</td>
+                        <td className="cell-name">{product.nombre}</td>
+                        <td>{product.caracteristicas}</td>
+                        <td>
+                          <PriceList prices={product.precios} />
+                        </td>
+                        <td className="cell-name">{product.cantidad}</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {prods.map((prod) => (
-                        <tr key={prod.id}>
-                          <td style={{ fontWeight: '700' }}>{prod.codigo}</td>
-                          <td style={{ color: 'var(--text-main)', fontWeight: '600' }}>
-                            {prod.nombre}
-                          </td>
-                          <td>{prod.caracteristicas}</td>
-                          <td>
-                            <PriceList prices={prod.precios} />
-                          </td>
-                          <td style={{ fontWeight: '600' }}>{prod.cantidad}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
-          ))}
-        </div>
+          </section>
+        ))
       )}
     </Layout>
   );

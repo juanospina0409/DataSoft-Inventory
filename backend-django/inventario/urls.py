@@ -11,6 +11,7 @@ from .views import (
     login_usuario,
     obtener_perfil,
     registrar_usuario,
+    summary,
 )
 
 # El Router de DRF genera automáticamente las rutas estándar de tipo /empresas/, /empresas/id/
@@ -23,6 +24,7 @@ urlpatterns = [
     path('auth/register/', registrar_usuario, name='registrar_usuario'),
     path('auth/login/', login_usuario, name='login_usuario'),
     path('auth/me/', obtener_perfil, name='obtener_perfil'),
+    path('summary/', summary, name='summary'),
     path('auditoria/', listar_bloques, name='listar_bloques'),
     path('copias/', listar_copias, name='listar_copias'),
     path('copias/diaria/', copia_diaria, name='copia_diaria'),
