@@ -8,6 +8,7 @@ from unittest.mock import patch
 from core.request_logging import JSONFormatter
 from django.apps import apps
 from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
 from django.db import connection
 from django.test import override_settings
@@ -76,6 +77,15 @@ class AutenticacionTests(ApiTestCase):
     def test_usuarios_de_demostracion_pueden_entrar(self):
         self.assertEqual(self.iniciar_sesion('admin@datatest.com')['rol'], 'Administrador')
         self.assertEqual(self.iniciar_sesion('externo@datatest.com')['rol'], 'Externo')
+
+    def test_an_old_password_still_works_and_is_upgraded(self):
+        user = UsuarioModel.objects.get(correo='externo@datatest.com')
+        user.password = make_password(CLAVES[user.correo], hasher='pbkdf2_sha256')
+        user.save()
+        for _ in range(2):
+            self.iniciar_sesion(user.correo)
+            user.refresh_from_db()
+            self.assertTrue(user.password.startswith('argon2$argon2id$v=19$m=19456,t=2,p=1$'))
 
     def test_setup_users_no_duplica(self):
         setup_users()

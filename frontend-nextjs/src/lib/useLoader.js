@@ -2,16 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { loadCached, readCache } from './cache';
 
 // Own changes are seen right away; this is only the delay for the changes of other users
-const FIVE_MINUTES = 5 * 60_000;
+const DELAY_CHANGES = 5 * 60_000;
 
 /**
  * Loads data when the page opens. `load` must be a stable function, defined outside the component,
- * or null to load nothing. Data newer than `maxAge` is reused; older data is shown while the new
- * one arrives. With a `maxAge` of 0 it always waits for the server.
+ * or null to load nothing. Recent data is reused; older data is shown while the new one arrives.
+ * `reload` always asks the server.
  */
-export function useLoader(load, initialData, { maxAge = FIVE_MINUTES } = {}) {
+export function useLoader(load, initialData) {
   const [state, setState] = useState(() => {
-    const cached = maxAge > 0 ? readCache(load) : undefined;
+    const cached = readCache(load);
     const hasData = cached?.loadedAt !== undefined;
     return { data: hasData ? cached.data : initialData, loading: !hasData, error: '' };
   });
@@ -29,8 +29,8 @@ export function useLoader(load, initialData, { maxAge = FIVE_MINUTES } = {}) {
   );
 
   useEffect(() => {
-    if (load) queueMicrotask(() => refresh(maxAge));
-  }, [load, maxAge, refresh]);
+    if (load) queueMicrotask(() => refresh(DELAY_CHANGES));
+  }, [load, refresh]);
 
   const reload = useCallback(() => refresh(0), [refresh]);
 

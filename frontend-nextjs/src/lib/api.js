@@ -100,9 +100,10 @@ const sendToFastapi = (path, options) =>
 
 /**
  * Render suspends FastAPI when nobody uses it, and starting it takes about 15 seconds. Calling it
- * when the app opens makes it ready by the time the user needs it.
+ * when the app opens makes it ready by the time the user needs it. It does not use `/health` because
+ * some ad blockers reject that address.
  */
-export const wakeFastapi = () => fetch(`${FASTAPI_URL}/health`).catch(() => {});
+export const wakeFastapi = () => fetch(`${FASTAPI_URL}/`).catch(() => {});
 
 /** Calls the FastAPI microservice and returns its JSON. Throws an ApiError if it fails. */
 export async function fastapi(path, options) {

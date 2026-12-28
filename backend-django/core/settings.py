@@ -111,6 +111,12 @@ LOGGING = {
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
+PASSWORD_HASHERS = [
+    'inventario.hashers.LightArgon2PasswordHasher',
+    # For the passwords saved before: each one changes to Argon2 the next time its user logs in
+    'django.contrib.auth.hashers.PBKDF2PasswordHasher',
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
