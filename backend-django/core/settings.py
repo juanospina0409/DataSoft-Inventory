@@ -203,6 +203,13 @@ DIAS_SESION = env.int('DIAS_SESION', default=7)
 # Clave compartida con FastAPI. Sin ella, la IA y el envío de correos quedan desactivados
 INTERNAL_API_KEY = env('INTERNAL_API_KEY', default='')
 
+# Records that each registered administrator can have at the same time. The main account has no
+# limit. Without it, a single visitor could fill the database, which every page reads in full
+MAX_RECORDS_PER_USER = {
+    'empresas': env.int('MAX_COMPANIES_PER_USER', default=20),
+    'productos': env.int('MAX_PRODUCTS_PER_USER', default=100),
+}
+
 # Usos diarios permitidos. El total protege la cuota gratuita: unas 20 solicitudes
 # diarias en Gemini 2.5 Flash y 300 correos en Brevo
 LIMITES_USO = {

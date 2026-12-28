@@ -1,0 +1,133 @@
+const { test, expect } = require('@playwright/test');
+
+const DEMO = { email: 'externo@datatest.com', password: 'password123' };
+// Unique on each run, so the tests can be repeated on the same database
+const RUN = Date.now();
+const NIT = `900.${RUN}-1`;
+const CODE = `E2E-${RUN}`;
+
+async function logIn(page, { email, password }) {
+  await page.goto('/login');
+  await page.fill('#correo', email);
+  await page.fill('#password', password);
+  await page.click('button[type=submit]');
+}
+
+test('asks to log in before showing the inventory', async ({ page }) => {
+  await page.goto('/productos');
+  await expect(page).toHaveURL('/login');
+});
+
+test('rejects a wrong password', async ({ page }) => {
+  await logIn(page, { ...DEMO, password: 'incorrecta' });
+  await expect(page.locator('.alert-danger')).toHaveText('Credenciales inválidas');
+  await expect(page).toHaveURL('/login');
+});
+
+test('the demo account can browse but not edit', async ({ page }) => {
+  await logIn(page, DEMO);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.goto('/productos');
+  await expect(page.getByRole('heading', { name: 'Productos' })).toBeVisible();
+  await expect(page.getByText('Cargando listado...')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Registrar Producto' })).toHaveCount(0);
+  await expect(page.getByTitle('Editar')).toHaveCount(0);
+});
+
+test('a session that the server no longer accepts returns to the login', async ({ page }) => {
+  await logIn(page, DEMO);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('token', 'revocado'));
+  await page.goto('/empresas');
+  await expect(page).toHaveURL('/login');
+});
+
+test('a visitor registers and manages their own company and product', async ({ page }) => {
+  const visitor = { email: `e2e-${RUN}@example.com`, password: 'una-frase-larga-7' };
+  page.on('dialog', (dialog) => dialog.accept());
+
+  await page.goto('/register');
+  await page.fill('#correo', visitor.email);
+  await page.selectOption('#rol', 'Administrador');
+  await page.fill('#password', visitor.password);
+  await page.fill('#confirmPassword', visitor.password);
+  await page.click('button[type=submit]');
+  await expect(page.locator('.alert-success')).toContainText('Usuario registrado correctamente');
+
+  await logIn(page, visitor);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+
+  await test.step('creates and edits a company with dots in its NIT', async () => {
+    await page.goto('/empresas');
+    await page.getByRole('button', { name: 'Registrar Empresa' }).click();
+    await page.fill('#nit', NIT);
+    await page.fill('#nombre', 'Empresa E2E');
+    await page.fill('#direccion', 'Calle 1');
+    await page.fill('#telefono', '300');
+    await page.click('.modal-content button[type=submit]');
+    const row = page.locator('tr', { hasText: NIT });
+    await expect(row).toContainText('Creado por ti');
+
+    await row.getByTitle('Editar').click();
+    await page.fill('#telefono', '301');
+    await page.click('.modal-content button[type=submit]');
+    await expect(row).toContainText('301');
+  });
+
+  await test.step('creates and edits a product, keeping a price of zero', async () => {
+    await page.goto('/productos');
+    await page.getByRole('button', { name: 'Registrar Producto' }).click();
+    await page.fill('#codigo', CODE);
+    await page.fill('#nombre', 'Portátil E2E');
+    await page.selectOption('#empresa', NIT);
+    await page.fill('#caracteristicas', '16GB');
+    await page.click('.modal-content button[type=submit]');
+    await expect(page.locator('.modal-content .alert')).toContainText('al menos un precio');
+    await page.fill('#precioUSD', '0');
+    await page.fill('#precioCOP', '1500');
+    await page.click('.modal-content button[type=submit]');
+
+    const row = page.locator('tr', { hasText: CODE });
+    await row.getByTitle('Editar').click();
+    await page.fill('#cantidad', '7');
+    await page.click('.modal-content button[type=submit]');
+    await expect(row.getByRole('cell').nth(6)).toHaveText('7');
+    await expect(row).toContainText('0 USD');
+  });
+
+  await test.step('explains why a repeated code is rejected', async () => {
+    await page.getByRole('button', { name: 'Registrar Producto' }).click();
+    await page.fill('#codigo', CODE);
+    await page.fill('#nombre', 'Otro');
+    await page.fill('#caracteristicas', 'x');
+    await page.fill('#precioUSD', '1');
+    await page.click('.modal-content button[type=submit]');
+    await expect(page.locator('.modal-content .alert')).toContainText('Ya existe un producto');
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+  });
+
+  await test.step('finds it in the inventory and downloads the PDF', async () => {
+    await page.goto('/inventario');
+    await page.getByPlaceholder('Buscar por producto').fill(CODE);
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Descargar PDF' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^reporte_inventario_.*\.pdf$/);
+  });
+
+  await test.step('the audit records the changes', async () => {
+    await page.goto('/copiloto');
+    await expect(page.locator('.blockchain-timeline')).toContainText(CODE);
+    await expect(page.getByText(/La cadena|Cadena íntegra/)).toBeVisible();
+  });
+
+  await test.step('deleting the company also deletes its products', async () => {
+    await page.goto('/empresas');
+    const row = page.locator('tr', { hasText: NIT });
+    await row.getByTitle('Eliminar').click();
+    await expect(row).toHaveCount(0);
+    await page.goto('/productos');
+    await expect(page.getByText('Cargando listado...')).toBeHidden();
+    await expect(page.locator('tr', { hasText: CODE })).toHaveCount(0);
+  });
+});

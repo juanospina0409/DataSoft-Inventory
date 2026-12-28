@@ -1,80 +1,36 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Navbar from './Navbar';
-import { haySesion } from '../lib/sesion';
+import { hasSession } from '../lib/session';
 
+const PUBLIC_PAGES = ['/login', '/register'];
+
+/** Frame of every page. Shows it only once it knows that the user can be there. */
 export default function Layout({ children }) {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [ready, setReady] = useState(false);
+  const isPublicPage = PUBLIC_PAGES.includes(router.pathname);
 
   useEffect(() => {
-    const isPublicPage = ['/login', '/register'].includes(router.pathname);
-
-    const hasToken = haySesion();
-
-    // Evitamos ejecutar setState de forma síncrona envolviendo el bloque en una microtarea
+    // In a microtask, because an effect must not change the state synchronously
     queueMicrotask(() => {
-      setIsAuthenticated(hasToken);
-
-      if (!hasToken) {
-        if (!isPublicPage) {
-          router.push('/login');
-        } else {
-          setLoading(false);
-        }
-      } else {
-        if (isPublicPage) {
-          router.push('/');
-        } else {
-          setLoading(false);
-        }
-      }
+      if (hasSession() !== isPublicPage) setReady(true);
+      else router.push(isPublicPage ? '/' : '/login');
     });
-  }, [router, router.pathname]);
+  }, [router, isPublicPage]);
 
-  if (loading) {
+  if (!ready) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          alignItems: 'center',
-          height: '100vh',
-          gap: '1rem',
-          backgroundColor: '#0b0f19',
-        }}
-      >
-        <div
-          style={{
-            width: '2.5rem',
-            height: '2.5rem',
-            border: '3px solid rgba(99, 102, 241, 0.2)',
-            borderTopColor: '#6366f1',
-            borderRadius: '50%',
-            animation: 'spin 1s linear infinite',
-          }}
-        />
-        <span style={{ color: '#94a3b8', fontSize: '0.9rem', fontWeight: '500' }}>
-          Cargando inventario...
-        </span>
-        <style>{`
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
+      <div className="page-loader">
+        <div className="spinner" />
+        <span>Cargando inventario...</span>
       </div>
     );
   }
 
-  const isPublicPage = ['/login', '/register'].includes(router.pathname);
-
   return (
     <div className="app-container">
-      {isAuthenticated && !isPublicPage && <Navbar />}
+      {!isPublicPage && <Navbar />}
       <main className={isPublicPage ? '' : 'main-content'}>{children}</main>
     </div>
   );
