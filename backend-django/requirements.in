@@ -1,4 +1,4 @@
-Django
+Django[argon2]
 django-cors-headers
 django-environ
 djangorestframework

@@ -37,7 +37,7 @@ test('the demo account can browse but not edit', async ({ page }) => {
 test('opening the app wakes FastAPI only once', async ({ page }) => {
   let calls = 0;
   page.on('request', (request) => {
-    if (request.url().endsWith(':8001/health')) calls += 1;
+    if (request.url().endsWith(':8001/')) calls += 1;
   });
   await logIn(page, DEMO);
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
@@ -63,9 +63,18 @@ test('going back to a page does not load its data again', async ({ page }) => {
   await open('Empresas', 'Empresas');
   await open('Productos', 'Productos');
   await open('Inventario', 'Inventario de Productos');
+  await open('IA & Auditoría', 'IA y Auditoría Blockchain');
+  await expect(page.locator('.audit-status')).toContainText('coincide');
   await open('Empresas', 'Empresas');
   await open('Productos', 'Productos');
-  expect(requests).toEqual(['/api/empresas/', '/api/productos/']);
+  await open('IA & Auditoría', 'IA y Auditoría Blockchain');
+  await expect(page.locator('.audit-status')).toContainText('coincide');
+  const ledger = '/api/micro/blockchain/ledger';
+  expect(requests).toEqual(['/api/empresas/', '/api/productos/', ledger]);
+
+  await page.getByTitle('Sincronizar Ledger').click();
+  await expect.poll(() => requests.at(-1)).toBe(ledger);
+  expect(requests).toHaveLength(4);
 });
 
 test('logging out also ends the session on the server', async ({ page, request }) => {

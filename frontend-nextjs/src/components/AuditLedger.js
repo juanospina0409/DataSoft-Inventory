@@ -28,7 +28,6 @@ const STATUS = {
 };
 
 const loadLedger = () => fastapi('/api/micro/blockchain/ledger');
-const NO_BLOCKS = { chain: [], length: 0 };
 
 function statusOf(ledger, checking, error) {
   if (checking) return 'checking';
@@ -73,8 +72,7 @@ function Block({ block }) {
 }
 
 export default function AuditLedger() {
-  // Never from the cache: the page promises to verify the chain every time it is opened
-  const { data: ledger, loading, error, reload } = useLoader(loadLedger, NO_BLOCKS, { maxAge: 0 });
+  const { data: ledger, loading, error, reload } = useLoader(loadLedger, { chain: [], length: 0 });
   const [refreshing, setRefreshing] = useState(false);
   const checking = loading || refreshing;
   const { color, Icon, text } = STATUS[statusOf(ledger, checking, error)];
@@ -105,7 +103,8 @@ export default function AuditLedger() {
         <p className="section-text section-text-sm">
           Cada creación, edición o eliminación de empresas y productos queda registrada en la base
           de datos. Los bloques están enlazados con hashes SHA-256 y el último lleva un sello
-          firmado. FastAPI verifica la cadena completa cada vez que se abre esta página.
+          firmado. FastAPI verifica la cadena completa y el resultado se conserva unos minutos: usa
+          el botón de arriba para verificarla de nuevo.
         </p>
 
         <div className="audit-status" style={{ '--status-color': color }}>
