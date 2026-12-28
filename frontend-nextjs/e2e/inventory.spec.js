@@ -34,6 +34,22 @@ test('the demo account can browse but not edit', async ({ page }) => {
   await expect(page.getByTitle('Editar')).toHaveCount(0);
 });
 
+test('logging out also ends the session on the server', async ({ page, request }) => {
+  await logIn(page, DEMO);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  const headers = {
+    Authorization: `Token ${await page.evaluate(() => localStorage.getItem('token'))}`,
+  };
+  const profile = 'http://localhost:8000/api/auth/me/';
+  expect((await request.get(profile, { headers })).status()).toBe(200);
+
+  const logout = page.waitForResponse('**/api/auth/logout/');
+  await page.getByRole('button', { name: 'Salir' }).click();
+  await logout;
+  await expect(page).toHaveURL('/login');
+  expect((await request.get(profile, { headers })).status()).toBe(401);
+});
+
 test('a session that the server no longer accepts returns to the login', async ({ page }) => {
   await logIn(page, DEMO);
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
@@ -118,7 +134,8 @@ test('a visitor registers and manages their own company and product', async ({ p
   await test.step('the audit records the changes', async () => {
     await page.goto('/copiloto');
     await expect(page.locator('.blockchain-timeline')).toContainText(CODE);
-    await expect(page.getByText(/La cadena|Cadena íntegra/)).toBeVisible();
+    // 'coincide' alone also covers a chain with old alerts, for example after changing the key
+    await expect(page.locator('.audit-status')).toContainText('coincide');
   });
 
   await test.step('deleting the company also deletes its products', async () => {

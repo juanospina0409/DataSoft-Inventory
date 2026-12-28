@@ -5,19 +5,17 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Copiar e instalar el paquete de Dominio local
+# Dependencies first: they are only reinstalled when these files change
 COPY domain-package /app/domain-package
-RUN pip install --no-cache-dir -e /app/domain-package
-
-# Copiar requerimientos de FastAPI e instalarlos
 COPY microservice-fastapi/requirements.in /app/requirements.in
-RUN pip install --no-cache-dir -r requirements.in
+RUN pip install --no-cache-dir -e /app/domain-package -r requirements.in
 
-# Copiar todo el código fuente de FastAPI
 COPY microservice-fastapi /app/
 
-# Exponer el puerto de FastAPI
+# Without root privileges, in case someone manages to run code in the container
+RUN useradd --system --no-create-home app
+USER app
+
 EXPOSE 8001
 
-# Comando para levantar FastAPI con Uvicorn en producción
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

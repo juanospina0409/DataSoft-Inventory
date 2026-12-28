@@ -1,10 +1,13 @@
 """Suggests product descriptions with the Gemini API."""
 
+import os
+
 import requests
 from request_logging import logger
 from service_errors import ServiceError
 
-URL = 'https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent'
+URL = 'https://generativelanguage.googleapis.com/v1/models/{model}:generateContent'
+DEFAULT_MODEL = 'gemini-2.5-flash'
 TIMEOUT_SECONDS = 12
 
 
@@ -19,7 +22,8 @@ def suggest_description(api_key: str, nombre: str, caracteristicas: str) -> str:
     try:
         # The key goes in a header: in the URL it would show up in error messages and logs
         response = requests.post(
-            URL,
+            # Google retires its models from time to time: this allows changing it without a new version
+            URL.format(model=os.getenv('GEMINI_MODEL') or DEFAULT_MODEL),
             headers={'x-goog-api-key': api_key},
             json={'contents': [{'parts': [{'text': prompt}]}]},
             timeout=TIMEOUT_SECONDS,

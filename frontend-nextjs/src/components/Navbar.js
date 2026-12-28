@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Box, Building2, ClipboardList, Cpu, DatabaseBackup, LogOut } from 'lucide-react';
+import { django } from '../lib/api';
 import { endSession, useUser } from '../lib/session';
 
 const LINKS = [
@@ -17,6 +18,8 @@ export default function Navbar() {
   const user = useUser();
 
   const handleLogout = () => {
+    // Without waiting: if the server is asleep or fails, the user leaves anyway
+    django('/api/auth/logout/', { method: 'POST' }).catch(() => {});
     endSession();
     router.push('/login');
   };

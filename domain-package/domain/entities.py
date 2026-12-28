@@ -29,10 +29,6 @@ class Empresa(BaseModel):
             raise PydanticCustomError('name_too_short', 'El nombre debe tener al menos 2 caracteres')
         return nombre
 
-    class Config:
-        # Esto permite que Pydantic interactúe fácilmente con objetos ORM
-        from_attributes = True
-
 
 class Producto(BaseModel):
     codigo: str = Field(..., description='Código único del producto')
@@ -68,6 +64,3 @@ class Producto(BaseModel):
                     'invalid_price', f'El precio en {currency} debe ser un número entre 0 y {MAX_PRICE}'
                 )
         return precios
-
-    class Config:
-        from_attributes = True

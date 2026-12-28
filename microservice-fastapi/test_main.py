@@ -266,6 +266,24 @@ def test_ia_devuelve_la_sugerencia(monkeypatch):
     assert response.json() == {'suggested': 'Descripción mejorada', 'restantes': 3}
 
 
+def test_the_gemini_model_can_be_changed(monkeypatch):
+    urls = []
+
+    def fake_post(url, **kwargs):
+        urls.append(url)
+        return SimpleNamespace(status_code=500, text='')
+
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(requests, 'post', fake_post)
+    for model in ('', 'otro-modelo'):
+        monkeypatch.setenv('GEMINI_MODEL', model)
+        client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
+    assert [url.split('/models/')[1] for url in urls] == [
+        'gemini-2.5-flash:generateContent',
+        'otro-modelo:generateContent',
+    ]
+
+
 @pytest.mark.parametrize(
     'setting, path, body',
     [

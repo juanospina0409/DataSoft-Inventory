@@ -22,6 +22,7 @@ services:
       context: .
       dockerfile: backend-django/Dockerfile
     container_name: datasoft_backend
+    user: root # Only in local, to read the mounted folders whatever their permissions
     # Solo la base local (db) se prepara al arrancar. Con cualquier otro DB_HOST, como el
     # de producción, no se aplican migraciones ni se crean tablas o usuarios
     command:
@@ -54,6 +55,7 @@ services:
       context: .
       dockerfile: microservice-fastapi/Dockerfile
     container_name: datasoft_fastapi
+    user: root # Only in local, to read the mounted folders whatever their permissions
     command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
     env_file:
       - .env
@@ -72,6 +74,7 @@ services:
     build:
       context: ./frontend-nextjs
       dockerfile: Dockerfile
+      target: development
     container_name: datasoft_frontend
     command: npx next dev -H 0.0.0.0 -p 3000
     env_file:

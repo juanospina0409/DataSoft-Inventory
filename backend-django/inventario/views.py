@@ -3,13 +3,13 @@ from django.contrib.auth import authenticate
 from django.db import transaction
 from django.http import JsonResponse
 from rest_framework import status, viewsets
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .auditoria import registrar
-from .autenticacion import iniciar_sesion, vencimiento
+from .autenticacion import start_session
 from .limites import LoginPorDia, LoginPorMinuto, RegistroPorDia
 from .models import EmpresaModel, ProductoModel
 from .permisos import PermisoInventario
@@ -98,6 +98,7 @@ class ProductoViewSet(AuditoriaMixin, viewsets.ModelViewSet):
 # 3. ENDPOINT DE REGISTRO DE USUARIOS
 # ==========================================
 @api_view(['POST'])
+@authentication_classes([])
 @throttle_classes([RegistroPorDia])
 @permission_classes([AllowAny])  # Se permite que cualquiera pueda registrarse inicialmente
 def registrar_usuario(request):
@@ -112,6 +113,7 @@ def registrar_usuario(request):
 # 4. ENDPOINT DE INICIO DE SESIÓN
 # ==========================================
 @api_view(['POST'])
+@authentication_classes([])  # An old token must not prevent logging in
 @throttle_classes([LoginPorMinuto, LoginPorDia])
 @permission_classes([AllowAny])
 def login_usuario(request):
@@ -125,11 +127,11 @@ def login_usuario(request):
     if not user:
         return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_400_BAD_REQUEST)
 
-    token = iniciar_sesion(user)
+    token, session = start_session(user)
     return Response(
         {
-            'token': token.key,
-            'vence': vencimiento(token),
+            'token': token,
+            'vence': session.expires,
             'correo': user.correo,
             'rol': user.rol,
             'es_principal': user.is_admin,
@@ -143,8 +145,6 @@ def login_usuario(request):
 # ==========================================
 @api_view(['GET'])
 def obtener_perfil(request):
-    if not request.user.is_authenticated:
-        return Response({'error': 'No autenticado'}, status=status.HTTP_401_UNAUTHORIZED)
     return Response({'correo': request.user.correo, 'rol': request.user.rol}, status=status.HTTP_200_OK)
 
 
@@ -153,3 +153,10 @@ def obtener_perfil(request):
 def summary(request):
     """Totals for the dashboard, which used to download every record just to count them."""
     return Response({'empresas': EmpresaModel.objects.count(), 'productos': ProductoModel.objects.count()})
+
+
+@api_view(['POST'])
+def logout(request):
+    """Ends the session of this device: from here on, its token is not accepted."""
+    request.auth.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)

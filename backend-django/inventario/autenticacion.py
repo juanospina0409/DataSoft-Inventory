@@ -1,32 +1,34 @@
+import hashlib
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
 from django.utils import timezone
 from rest_framework.authentication import TokenAuthentication
-from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import AuthenticationFailed
 
-
-def vencimiento(token):
-    return token.created + timedelta(days=settings.DIAS_SESION)
+from .models import SessionModel
 
 
-def iniciar_sesion(usuario):
-    """Devuelve el token del usuario con su plazo renovado, o uno nuevo si ya había vencido."""
-    token, creado = Token.objects.get_or_create(user=usuario)
-    if creado:
-        return token
-    if vencimiento(token) <= timezone.now():
-        token.delete()
-        return Token.objects.create(user=usuario)
-    token.created = timezone.now()
-    token.save(update_fields=['created'])
-    return token
+def hash_token(token):
+    # A fast hash is enough: unlike a password, the token is random and cannot be guessed
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
-class TokenConVencimiento(TokenAuthentication):
+def start_session(user):
+    """Creates a session and returns its token, which cannot be read again later."""
+    user.sessions.filter(created__lte=timezone.now() - timedelta(days=settings.DIAS_SESION)).delete()
+    token = secrets.token_hex(20)
+    return token, SessionModel.objects.create(token_hash=hash_token(token), user=user)
+
+
+class SessionTokenAuthentication(TokenAuthentication):
+    """Header `Authorization: Token <token>`. Leaves the session in `request.auth`."""
+
     def authenticate_credentials(self, key):
-        usuario, token = super().authenticate_credentials(key)
-        if vencimiento(token) <= timezone.now():
+        session = SessionModel.objects.select_related('user').filter(token_hash=hash_token(key)).first()
+        if session is None or not session.user.is_active:
+            raise AuthenticationFailed('Tu sesión no es válida. Vuelve a iniciar sesión.')
+        if session.expires <= timezone.now():
             raise AuthenticationFailed('Tu sesión venció. Vuelve a iniciar sesión.')
-        return usuario, token
+        return session.user, session
