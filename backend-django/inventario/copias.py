@@ -1,4 +1,4 @@
-"""Copias de seguridad de empresas y productos, guardadas en una tabla aparte."""
+"""Copias de seguridad de empresas, productos y movimientos, guardadas en una tabla aparte."""
 
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -14,8 +14,9 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .auditoria import registrar
-from .models import CopiaSeguridadModel, EmpresaModel, ProductoModel, UsuarioModel
+from .models import CopiaSeguridadModel, EmpresaModel, MovimientoModel, ProductoModel, UsuarioModel
 from .permisos import EsCuentaPrincipal
+from .stock import CAMPOS_MOVIMIENTO, restore_movements
 
 ZONA = ZoneInfo('America/Bogota')
 CONSERVAR = {CopiaSeguridadModel.DIARIA: 14, CopiaSeguridadModel.PREVIA: 5}
@@ -45,11 +46,14 @@ def crear_copia(tipo):
         productos = list(ProductoModel.objects.filter(empresa_id__in=nits).values(*CAMPOS_PRODUCTO))
         if not empresas:
             return None
+        ids = [producto['id'] for producto in productos]
+        movimientos = list(MovimientoModel.objects.filter(producto__in=ids).values(*CAMPOS_MOVIMIENTO))
         copia = CopiaSeguridadModel.objects.create(
             tipo=tipo,
             fecha=timezone.localdate(timezone=ZONA),
             empresas=empresas,
             productos=productos,
+            movimientos=movimientos,
             total_empresas=len(empresas),
             total_productos=len(productos),
         )
@@ -90,6 +94,8 @@ def restaurar(copia, actor):
     otro producto usa ahora su mismo código.
     """
     with transaction.atomic():
+        # No movement can slip in between the previous copy and the restored stock
+        list(ProductoModel.objects.select_for_update().order_by('pk').values_list('pk', flat=True))
         crear_copia(CopiaSeguridadModel.PREVIA)
         usuarios = set(UsuarioModel.objects.values_list('pk', flat=True))
 
@@ -105,6 +111,7 @@ def restaurar(copia, actor):
             codigo=Concat(Value(f'{uuid4().hex}-'), Cast('pk', CharField()))
         )
         _upsert(ProductoModel, 'id', map(sin_creador_eliminado, productos))
+        restore_movements(copia.movimientos, productos, usuarios, f'Copia restaurada del {copia.fecha:%d/%m/%Y}', actor)
 
         registrar('RESTAURAR_COPIA', f'Copia de seguridad del {copia.fecha:%d/%m/%Y}', actor)
     return omitidos
@@ -133,7 +140,7 @@ def copia_diaria(request):
 @api_view(['GET'])
 @permission_classes([EsCuentaPrincipal])
 def listar_copias(request):
-    copias = CopiaSeguridadModel.objects.defer('empresas', 'productos')
+    copias = CopiaSeguridadModel.objects.defer('empresas', 'productos', 'movimientos')
     return Response(
         [
             {

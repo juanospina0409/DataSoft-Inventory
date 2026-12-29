@@ -525,7 +525,7 @@ class DatosPropiosTests(ApiTestCase):
         self.assertIn('otras personas', respuesta.data['detail'])
         self.assertEqual(ProductoModel.objects.count(), 3)
 
-    @override_settings(MAX_RECORDS_PER_USER={'empresas': 1, 'productos': 2})
+    @override_settings(MAX_RECORDS_PER_USER={**settings.MAX_RECORDS_PER_USER, 'empresas': 1, 'productos': 2})
     def test_each_administrator_has_a_limit_of_records(self):
         def create(user, number):
             self.como(user)
