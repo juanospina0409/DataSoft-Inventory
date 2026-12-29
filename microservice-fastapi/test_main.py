@@ -267,6 +267,19 @@ def test_ia_devuelve_la_sugerencia(monkeypatch):
     assert response.json() == {'suggested': 'Descripción mejorada', 'restantes': 3}
 
 
+def test_asks_gemini_for_plain_text(monkeypatch):
+    prompts = []
+
+    def fake_post(url, **kwargs):
+        prompts.append(kwargs['json']['contents'][0]['parts'][0]['text'])
+        return SimpleNamespace(status_code=500, text='')
+
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(requests, 'post', fake_post)
+    client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
+    assert 'sin formato Markdown' in prompts[0]
+
+
 def test_the_gemini_model_can_be_changed(monkeypatch):
     urls = []
 

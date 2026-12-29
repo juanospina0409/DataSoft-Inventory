@@ -17,7 +17,9 @@ def suggest_description(api_key: str, nombre: str, caracteristicas: str) -> str:
         f'Optimiza la descripción del siguiente producto para el inventario de la empresa, '
         f'haciéndola más atractiva, descriptiva y profesional. '
         f"Nombre del Producto: '{nombre}'. Características actuales: '{caracteristicas}'. "
-        f'Devuelve únicamente la descripción optimizada resultante, sin notas, saludos ni comentarios.'
+        f'Devuelve únicamente la descripción optimizada resultante, sin notas, saludos ni comentarios. '
+        # The pages show the text as it comes: Markdown marks would be visible
+        f'Escríbela en texto plano, sin formato Markdown: nada de asteriscos, títulos ni listas.'
     )
     try:
         # The key goes in a header: in the URL it would show up in error messages and logs
