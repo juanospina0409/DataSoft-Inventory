@@ -181,6 +181,7 @@ INTERNAL_API_KEY = env('INTERNAL_API_KEY', default='')
 MAX_RECORDS_PER_USER = {
     'empresas': env.int('MAX_COMPANIES_PER_USER', default=20),
     'productos': env.int('MAX_PRODUCTS_PER_USER', default=100),
+    'movimientos': 1000,
 }
 
 # Usos diarios permitidos. El total protege la cuota gratuita: unas 20 solicitudes

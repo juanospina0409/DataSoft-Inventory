@@ -13,7 +13,7 @@ from .permisos import puede_gestionar
 def check_domain(entity, **data):
     """Applies the domain rules and reports what they reject as regular field errors."""
     try:
-        entity(**data)
+        return entity(**data)
     except PydanticValidationError as e:
         errors = {}
         for error in e.errors():

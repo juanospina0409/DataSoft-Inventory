@@ -5,6 +5,10 @@ from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 from django.db import models
 from django.utils import timezone
 
+# Django only looks for models in this file
+from .models_copias import CopiaSeguridadModel  # noqa: F401
+from .models_stock import MovimientoModel  # noqa: F401
+
 
 # ==========================================
 # 1. MODELO DE EMPRESA
@@ -126,36 +130,7 @@ class UsoServicioModel(models.Model):
 
 
 # ==========================================
-# 5. COPIAS DE SEGURIDAD DEL INVENTARIO
-# ==========================================
-class CopiaSeguridadModel(models.Model):
-    """Fotografía de las empresas y los productos. No incluye usuarios ni contraseñas."""
-
-    DIARIA = 'diaria'
-    PREVIA = 'previa'
-    TIPOS = [(DIARIA, 'Diaria'), (PREVIA, 'Antes de restaurar')]
-
-    tipo = models.CharField(max_length=10, choices=TIPOS)
-    fecha = models.DateField()
-    creada = models.DateTimeField(auto_now_add=True)
-    empresas = models.JSONField()
-    productos = models.JSONField()
-    total_empresas = models.PositiveIntegerField()
-    total_productos = models.PositiveIntegerField()
-
-    class Meta:
-        db_table = 'copias_seguridad'
-        ordering = ['-creada']
-        constraints = [
-            models.UniqueConstraint(fields=['fecha'], condition=models.Q(tipo='diaria'), name='una_copia_diaria'),
-        ]
-
-    def __str__(self):
-        return f'{self.get_tipo_display()} {self.fecha}'
-
-
-# ==========================================
-# 6. CADENA DE AUDITORÍA
+# 5. CADENA DE AUDITORÍA
 # ==========================================
 class BloqueAuditoriaModel(models.Model):
     """Cada bloque incluye el hash del anterior: alterar uno invalida la cadena."""

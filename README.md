@@ -53,7 +53,7 @@ datasoft-inventory/
 
 | Carpeta | Responsabilidad |
 |---|---|
-| **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa` y `Producto`) y sus reglas de validación, usando **Pydantic**. Django las aplica al crear y editar. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
+| **`domain-package/`** | Paquete Python gestionado con **Poetry**. Contiene las entidades puras del negocio (`Empresa`, `Producto` y `Movimiento`) y sus reglas de validación, usando **Pydantic**. Django las aplica al crear y editar. Está **completamente desacoplada** de Django, HTTP, vistas o infraestructura. |
 | **`backend-django/`** | API REST desarrollada con **Django 6 + Django REST Framework**. Gestiona autenticación con tokens, CRUD de empresas y productos, y persistencia en **PostgreSQL**. Usa `domain-package` como paquete instalado. |
 | **`microservice-fastapi/`** | Microservicio independiente con **FastAPI**. Proporciona: generación de **reportes PDF** (ReportLab), envío de **emails con adjuntos** (Brevo REST API), sugerencias con **IA Generativa** (Gemini API), y la **verificación del libro de auditoría criptográfico** (Blockchain simplificada con SHA-256). |
 | **`frontend-nextjs/`** | Interfaz de usuario con **Next.js 16 + React 19**. Incluye páginas para login, gestión de empresas, productos, vista de inventario con descarga/envío de PDF, y un copiloto de IA. Usa **Lucide React** para iconografía. |
@@ -187,7 +187,7 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
   cd backend-django
   python3 manage.py test
   ```
-  Cubren autenticación, usuarios de demostración, permisos por rol, validación de dominio y CRUD de empresas y productos.
+  Cubren autenticación, usuarios de demostración, permisos por rol, validación de dominio, CRUD de empresas y productos, y movimientos de stock, incluidos los simultáneos.
 - **Pruebas de FastAPI** (Brevo y Gemini se simulan: no envían correos ni consumen cuota):
   ```bash
   cd microservice-fastapi
@@ -276,8 +276,17 @@ npm run dev
 | `GET/PUT/DELETE` | `/api/empresas/{nit}/` | Detalle / Editar / Eliminar empresa |
 | `GET/POST` | `/api/productos/` | Listar / Crear productos |
 | `GET/PUT/DELETE` | `/api/productos/{id}/` | Detalle / Editar / Eliminar producto |
+| `GET/POST` | `/api/productos/{id}/movimientos/` | Últimos 100 movimientos de stock / Registrar uno |
 | `GET` | `/api/summary/` | Total de empresas y productos |
 | `GET` | `/api/auditoria/` | Cadena de auditoría completa |
+
+Un movimiento lleva `tipo`, `cantidad` y `motivo` (obligatorio solo en los ajustes):
+
+| `tipo` | `cantidad` |
+|---|---|
+| `entrada` | Unidades que entran |
+| `salida` | Unidades que salen. No puede superar el stock |
+| `ajuste` | Unidades contadas: el stock queda en ese valor |
 
 ### Microservicio FastAPI (`http://127.0.0.1:8001`)
 
@@ -306,8 +315,9 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
 - **Autenticación con tokens** que vencen a los 7 días, con una sesión por dispositivo, contraseñas encriptadas y límite de intentos por IP.
 - **Roles de usuario**, disponibles en el registro público:
   - `Externo`: solo lectura.
-  - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti". Hasta 20 empresas y 100 productos por cuenta.
+  - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti". Hasta 20 empresas, 100 productos y 1.000 movimientos por cuenta.
 - **Cuenta principal** (`admin@datatest.com`): gestiona todos los datos. No se puede obtener desde el registro.
+- **Historial de movimientos de stock**: cada entrada, salida o ajuste guarda el cambio, el saldo, el motivo, la fecha y el usuario. La cantidad inicial de un producto es su primera entrada, y cambiarla al editarlo deja un ajuste. Los movimientos no se editan ni se borran: un error se corrige con otro ajuste.
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.
 - **Copiloto de IA** que sugiere descripciones de productos usando Google Gemini.

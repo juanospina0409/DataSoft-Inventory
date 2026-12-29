@@ -15,6 +15,7 @@ from .limites import LoginPorDia, LoginPorMinuto, RegistroPorDia
 from .models import EmpresaModel, ProductoModel
 from .permisos import PermisoInventario
 from .serializers import EmpresaSerializer, ProductoSerializer, UsuarioRegistroSerializer
+from .stock import StockMixin
 
 
 # ==========================================
@@ -41,15 +42,18 @@ class AuditoriaMixin:
                 f'Llegaste al máximo de {limit} {records} por cuenta. Elimina alguno para continuar.'
             )
 
+    def save(self, serializer, **fields):
+        return serializer.save(**fields)
+
     def perform_create(self, serializer):
         self.check_limit()
         with transaction.atomic():
-            instance = serializer.save(creado_por=self.request.user)
+            instance = self.save(serializer, creado_por=self.request.user)
             registrar(f'CREAR_{self.nombre_auditoria}', self.describir(instance), self.request.user)
 
     def perform_update(self, serializer):
         with transaction.atomic():
-            instance = serializer.save()
+            instance = self.save(serializer)
             registrar(f'EDITAR_{self.nombre_auditoria}', self.describir(instance), self.request.user)
 
     def perform_destroy(self, instance):
@@ -85,7 +89,7 @@ class EmpresaViewSet(AuditoriaMixin, viewsets.ModelViewSet):
 # ==========================================
 # 2. VIEWSET DE PRODUCTO
 # ==========================================
-class ProductoViewSet(AuditoriaMixin, viewsets.ModelViewSet):
+class ProductoViewSet(StockMixin, AuditoriaMixin, viewsets.ModelViewSet):
     # Same order as the PDF report. The ID breaks ties, so that the order is always the same
     queryset = ProductoModel.objects.select_related('empresa').order_by(Lower('empresa__nombre'), Lower('codigo'), 'pk')
     serializer_class = ProductoSerializer
