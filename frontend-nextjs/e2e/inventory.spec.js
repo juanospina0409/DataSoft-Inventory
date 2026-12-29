@@ -144,14 +144,49 @@ test('a visitor registers and manages their own company and product', async ({ p
     await expect(page.locator('.modal-content .alert')).toContainText('al menos un precio');
     await page.fill('#precioUSD', '0');
     await page.fill('#precioCOP', '1500');
+    await page.fill('#cantidad', '10');
     await page.click('.modal-content button[type=submit]');
 
     const row = page.locator('tr', { hasText: CODE });
     await row.getByTitle('Editar').click();
-    await page.fill('#cantidad', '7');
+    await expect(page.locator('#cantidad')).toHaveCount(0);
+    await page.fill('#caracteristicas', '32GB');
     await page.click('.modal-content button[type=submit]');
-    await expect(row.getByRole('cell').nth(6)).toHaveText('7');
+    await expect(row).toContainText('32GB');
     await expect(row).toContainText('0 USD');
+    await expect(row.locator('.cell-number')).toHaveText('10');
+  });
+
+  await test.step('registers stock movements and shows their history', async () => {
+    const row = page.locator('tr', { hasText: CODE });
+    await row.getByRole('button', { name: 'Movimientos' }).click();
+    const dialog = page.getByRole('dialog');
+    const history = dialog.locator('tbody tr');
+    await expect(history).toHaveCount(1);
+    await expect(history.first()).toContainText('Registro inicial');
+
+    const register = async (type, quantity, reason) => {
+      await page.selectOption('#tipo', type);
+      await page.fill('#cantidad', quantity);
+      await page.fill('#motivo', reason);
+      await dialog.getByRole('button', { name: 'Registrar Movimiento' }).click();
+    };
+    await register('salida', '11', 'Venta');
+    await expect(dialog.locator('.alert')).toContainText('quedan 10');
+    await expect(history).toHaveCount(1);
+
+    await register('salida', '4', 'Venta');
+    await expect(history).toHaveCount(2);
+    await expect(history.first()).toContainText('-4');
+    await expect(dialog.locator('.alert')).toHaveCount(0);
+
+    await register('ajuste', '7', 'Conteo físico');
+    await expect(history).toHaveCount(3);
+    await expect(history.first()).toContainText('+1');
+    await expect(dialog.locator('.movement-stock')).toContainText('7');
+
+    await dialog.locator('.modal-actions').getByRole('button', { name: 'Cerrar' }).click();
+    await expect(row.locator('.cell-number')).toHaveText('7');
   });
 
   await test.step('explains why a repeated code is rejected', async () => {

@@ -14,7 +14,8 @@ export default function ProductForm({ product, companies, onClose, onSaved }) {
     nombre: product?.nombre ?? '',
     caracteristicas: product?.caracteristicas ?? '',
     empresa: product?.empresa ?? companies[0]?.nit ?? '',
-    cantidad: product?.cantidad ?? 0,
+    // Only when creating: later on, the stock changes with movements
+    ...(!product && { cantidad: 0 }),
   });
   // As written by the user: an empty field is not the same as a price of zero
   const [prices, setPrices] = useState(() => validPrices(product?.precios));
@@ -61,7 +62,7 @@ export default function ProductForm({ product, companies, onClose, onSaved }) {
     try {
       await django(product ? `/api/productos/${product.id}/` : '/api/productos/', {
         method: product ? 'PUT' : 'POST',
-        body: { ...data, cantidad: Number(data.cantidad), precios },
+        body: { ...data, ...(!product && { cantidad: Number(data.cantidad) }), precios },
       });
       onSaved();
     } catch (err) {
@@ -144,14 +145,21 @@ export default function ProductForm({ product, companies, onClose, onSaved }) {
             onChange={(event) => setPrices({ ...prices, [code]: event.target.value })}
           />
         ))}
-        <Field
-          label="Cantidad en Inventario"
-          small
-          type="number"
-          min="0"
-          placeholder="0"
-          {...field('cantidad')}
-        />
+        {product ? (
+          <p className="form-hint">
+            La cantidad se cambia desde el botón Movimientos del producto, para que quede en su
+            historial.
+          </p>
+        ) : (
+          <Field
+            label="Cantidad Inicial"
+            small
+            type="number"
+            min="0"
+            placeholder="0"
+            {...field('cantidad')}
+          />
+        )}
       </div>
     </Modal>
   );

@@ -198,7 +198,7 @@ El proyecto cuenta con herramientas estandarizadas de calidad de código:
 
 ### Pruebas de extremo a extremo
 
-Recorren en un navegador real el registro, el CRUD, la descarga del PDF y la auditoría. Necesitan los tres servicios en ejecución (`docker compose up`):
+Recorren en un navegador real el registro, el CRUD, los movimientos de stock, la descarga del PDF y la auditoría. Necesitan los tres servicios en ejecución (`docker compose up`):
 
 ```bash
 cd frontend-nextjs
@@ -317,7 +317,7 @@ Se renuevan a medianoche del Pacífico (2 o 3 a. m. en Colombia), igual que la c
   - `Externo`: solo lectura.
   - `Administrador`: crea empresas y productos, y edita o elimina **solo los que creó**, marcados como "Creado por ti". Hasta 20 empresas, 100 productos y 1.000 movimientos por cuenta.
 - **Cuenta principal** (`admin@datatest.com`): gestiona todos los datos. No se puede obtener desde el registro.
-- **Historial de movimientos de stock**: cada entrada, salida o ajuste guarda el cambio, el saldo, el motivo, la fecha y el usuario. La cantidad inicial de un producto es su primera entrada, y cambiarla al editarlo deja un ajuste. Los movimientos no se editan ni se borran: un error se corrige con otro ajuste.
+- **Historial de movimientos de stock**, desde el botón **Movimientos** de cada producto: cada entrada, salida o ajuste guarda el cambio, el saldo, el motivo, la fecha y el usuario. La cantidad inicial de un producto es su primera entrada, y después solo cambia con movimientos. Si se envía otra al editar por la API, queda como ajuste. Los movimientos no se editan ni se borran: un error se corrige con otro ajuste.
 - **Generación de reportes PDF** con ReportLab desde el microservicio.
 - **Envío de reportes por email** a cualquier destinatario vía la API REST de Brevo.
 - **Copiloto de IA** que sugiere descripciones de productos usando Google Gemini.

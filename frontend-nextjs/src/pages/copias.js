@@ -5,6 +5,7 @@ import Alert from '../components/Alert';
 import Layout from '../components/Layout';
 import { Loading } from '../components/Placeholders';
 import { django } from '../lib/api';
+import { formatDate } from '../lib/dates';
 import { useLoader } from '../lib/useLoader';
 
 const MAX_HOURS_WITHOUT_BACKUP = 48;
@@ -20,9 +21,6 @@ const loadBackups = async () => {
   const backups = await django('/api/copias/');
   return { backups, overdueSince: findOverdueBackup(backups) };
 };
-
-const formatDate = (date) =>
-  new Date(date).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' });
 
 export default function Copias() {
   const { data, loading, error, reload } = useLoader(loadBackups, { backups: [] });

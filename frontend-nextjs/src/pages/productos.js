@@ -3,11 +3,10 @@ import Head from 'next/head';
 import { Box, Plus, Trash2 } from 'lucide-react';
 import Alert from '../components/Alert';
 import Layout from '../components/Layout';
-import OwnBadge from '../components/OwnBadge';
+import MovementsModal from '../components/MovementsModal';
 import { EmptyState, Loading } from '../components/Placeholders';
-import PriceList from '../components/PriceList';
 import ProductForm from '../components/ProductForm';
-import RowActions from '../components/RowActions';
+import ProductRow from '../components/ProductRow';
 import { django } from '../lib/api';
 import { loadCompanies, loadProducts } from '../lib/loaders';
 import { useUser } from '../lib/session';
@@ -20,6 +19,7 @@ export default function Productos() {
   const companyList = useLoader(isAdmin ? loadCompanies : null, []);
   const companies = companyList.data;
   const [form, setForm] = useState(null); // { product } while the window is open
+  const [movementsOf, setMovementsOf] = useState(null); // Product whose history is open
   const [selectedIds, setSelectedIds] = useState([]);
 
   // Only the products that the user can delete can be selected
@@ -112,7 +112,7 @@ export default function Productos() {
           No hay productos registrados en el catálogo.
         </EmptyState>
       ) : (
-        <div className="table-container">
+        <div className="table-container table-cards">
           <div className="table-responsive">
             <table className="data-table">
               <thead>
@@ -132,51 +132,26 @@ export default function Productos() {
                   <th>Empresa</th>
                   <th>Características</th>
                   <th>Precios</th>
-                  <th>Cantidad</th>
-                  {isAdmin && <th className="cell-right">Acciones</th>}
+                  <th className="cell-number">Cantidad</th>
+                  <th className="cell-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {products.map((product) => (
-                  <tr key={product.id}>
-                    <td>
-                      {product.puede_editar && (
-                        <input
-                          type="checkbox"
-                          aria-label={`Seleccionar ${product.nombre}`}
-                          checked={selectedIds.includes(product.id)}
-                          onChange={() => toggle(product.id)}
-                        />
-                      )}
-                    </td>
-                    <td className="cell-key">{product.codigo}</td>
-                    <td className="cell-name">
-                      {product.nombre}
-                      {product.es_propio && <OwnBadge />}
-                    </td>
-                    <td className="cell-company">{product.empresa_detalle.nombre}</td>
-                    <td className="cell-truncated" title={product.caracteristicas}>
-                      {product.caracteristicas}
-                    </td>
-                    <td>
-                      <PriceList prices={product.precios} />
-                    </td>
-                    <td className="cell-name">{product.cantidad}</td>
-                    {isAdmin && (
-                      <td className="cell-right">
-                        <RowActions
-                          editable={product.puede_editar}
-                          onEdit={() => setForm({ product })}
-                          onDelete={() =>
-                            deleteProducts(
-                              [product.id],
-                              `¿Está seguro de que desea eliminar el producto ${product.nombre} (${product.codigo})?`
-                            )
-                          }
-                        />
-                      </td>
-                    )}
-                  </tr>
+                  <ProductRow
+                    key={product.id}
+                    product={product}
+                    selected={selectedIds.includes(product.id)}
+                    onToggle={() => toggle(product.id)}
+                    onMovements={() => setMovementsOf(product)}
+                    onEdit={() => setForm({ product })}
+                    onDelete={() =>
+                      deleteProducts(
+                        [product.id],
+                        `¿Está seguro de que desea eliminar el producto ${product.nombre} (${product.codigo})?`
+                      )
+                    }
+                  />
                 ))}
               </tbody>
             </table>
@@ -190,6 +165,13 @@ export default function Productos() {
           companies={companies}
           onClose={() => setForm(null)}
           onSaved={handleSaved}
+        />
+      )}
+      {movementsOf && (
+        <MovementsModal
+          product={movementsOf}
+          onClose={() => setMovementsOf(null)}
+          onChanged={reload}
         />
       )}
     </Layout>

@@ -1,10 +1,15 @@
 import { X } from 'lucide-react';
 import Alert from './Alert';
 
-/** Form in a window. `error` is shown above the fields. */
+/**
+ * Form in a window. `error` is shown above the fields. Without `onSubmit` it only shows its content.
+ * While `busy`, it cannot be submitted again.
+ */
 export default function Modal({
   title,
   submitLabel,
+  closeLabel = 'Cancelar',
+  busy = false,
   error,
   maxWidth,
   onSubmit,
@@ -13,7 +18,7 @@ export default function Modal({
 }) {
   const handleSubmit = (event) => {
     event.preventDefault();
-    onSubmit();
+    if (onSubmit && !busy) onSubmit();
   };
 
   return (
@@ -38,11 +43,13 @@ export default function Modal({
           {children}
           <div className="modal-actions">
             <button type="button" onClick={onClose} className="btn btn-outline">
-              Cancelar
+              {closeLabel}
             </button>
-            <button type="submit" className="btn btn-primary">
-              {submitLabel}
-            </button>
+            {onSubmit && (
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {submitLabel}
+              </button>
+            )}
           </div>
         </form>
       </div>
