@@ -293,7 +293,7 @@ def test_the_gemini_model_can_be_changed(monkeypatch):
         monkeypatch.setenv('GEMINI_MODEL', model)
         client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
     assert [url.split('/models/')[1] for url in urls] == [
-        'gemini-2.5-flash:generateContent',
+        'gemini-3.5-flash-lite:generateContent',
         'otro-modelo:generateContent',
     ]
 
@@ -329,6 +329,23 @@ def test_gemini_failures_have_a_clear_message(gemini_response, monkeypatch):
     assert response.status_code == 502
     assert 'IA' in response.json()['detail'] or 'Inteligencia Artificial' in response.json()['detail']
     assert 'detalle interno' not in response.text
+
+
+@pytest.mark.parametrize(
+    'status_code, expected',
+    [(404, 'configuración'), (400, 'configuración'), (429, 'límite de uso'), (503, 'saturada')],
+)
+def test_the_message_says_whether_to_try_again(status_code, expected, monkeypatch, capsys):
+    configure_logging()  # To write where capsys can read it
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(
+        requests, 'post', lambda url, **kwargs: SimpleNamespace(status_code=status_code, text='detalle interno')
+    )
+    response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
+    assert expected in response.json()['detail']
+    assert 'detalle interno' not in response.text
+    # Whoever fixes it finds the cause in the log
+    assert f'Gemini responded {status_code}: detalle interno' in capsys.readouterr().err
 
 
 def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys):

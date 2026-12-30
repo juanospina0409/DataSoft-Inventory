@@ -74,7 +74,7 @@ datasoft-inventory/
 | Entorno local | Docker Compose |
 | Producción | Vercel (frontend), Render (Django y FastAPI) y Neon (PostgreSQL) |
 | Email | Brevo REST API |
-| IA Generativa | Google Gemini 2.5 Flash |
+| IA Generativa | Google Gemini 3.5 Flash-Lite |
 | Auditoría | Blockchain simplificada (SHA-256) |
 
 ---
@@ -163,7 +163,7 @@ Consulta el archivo [`.env.example`](.env.example) como plantilla:
 | `INTERNAL_API_KEY` | Clave compartida entre Django y FastAPI. Sin ella, la IA y el correo quedan desactivados | *(genera una propia)* |
 | `BACKEND_URL` | URL de Django que usa FastAPI. Sin ella, FastAPI no arranca. Sin Docker: `http://127.0.0.1:8000` | `http://backend:8000` |
 | `GEMINI_API_KEY` | API Key de Google Gemini (para IA) | `tu_api_key_aqui` |
-| `GEMINI_MODEL` | Opcional: modelo de Gemini | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Opcional: modelo de Gemini | `gemini-3.5-flash-lite` |
 | `BREVO_API_KEY` | API Key de Brevo (para envío de correos) | `tu_api_key_de_brevo` |
 | `BREVO_SENDER_EMAIL` | Opcional: correo remitente, verificado en Brevo | `reportes@tu-dominio.com` |
 

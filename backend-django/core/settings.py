@@ -184,8 +184,8 @@ MAX_RECORDS_PER_USER = {
     'movimientos': 1000,
 }
 
-# Usos diarios permitidos. El total protege la cuota gratuita: unas 20 solicitudes
-# diarias en Gemini 2.5 Flash y 300 correos en Brevo
+# Usos diarios permitidos. El total protege la cuota gratuita de Gemini, que depende
+# del modelo, y la de Brevo: 300 correos diarios
 LIMITES_USO = {
     'ia': {
         'equipo': env.int('LIMITE_IA_EQUIPO', default=4),
