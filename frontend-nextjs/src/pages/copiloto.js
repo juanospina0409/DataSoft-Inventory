@@ -14,7 +14,8 @@ export default function Copiloto() {
         <div>
           <h1 className="page-title">IA y Auditoría Blockchain</h1>
           <p className="page-subtitle">
-            Funcionalidad novedosa integrada en el flujo del sistema (Requerimiento g)
+            Funcionalidad integrada en el flujo del sistema para mejorar la experiencia del usuario
+            y la seguridad de los datos.
           </p>
         </div>
       </div>
