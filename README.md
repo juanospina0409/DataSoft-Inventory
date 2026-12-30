@@ -16,6 +16,8 @@ https://github.com/user-attachments/assets/b426c01e-78a2-4b4d-a322-0149bda94743
 
 Permite consultar empresas, productos e inventario, y probar la IA desde **IA & Auditoría**. Para probar el CRUD, regístrate como `Administrador`.
 
+La primera vez que arranca, la aplicación carga **datos de ejemplo**: 6 empresas ficticias, marcadas con `(demo)`, y 60 productos con 180 días de movimientos de stock simulados. Solo la cuenta principal puede modificarlos; si los elimina, no se vuelven a crear.
+
 ---
 
 ## Tabla de Contenidos
@@ -117,7 +119,7 @@ pip install -e ../domain-package -r requirements.in
 
 # Aplicar migraciones
 python3 manage.py migrate
-python3 init_db.py          # Crea los usuarios iniciales de prueba
+python3 init_db.py          # Crea los usuarios iniciales y los datos de ejemplo
 cd ..
 ```
 
