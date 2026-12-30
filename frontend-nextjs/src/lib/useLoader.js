@@ -13,16 +13,16 @@ export function useLoader(load, initialData) {
   const [state, setState] = useState(() => {
     const cached = readCache(load);
     const hasData = cached?.loadedAt !== undefined;
-    return { data: hasData ? cached.data : initialData, loading: !hasData, error: '' };
+    return { data: hasData ? cached.data : initialData, loading: !hasData, error: null };
   });
 
   const refresh = useCallback(
     async (age) => {
       try {
         const data = await loadCached(load, age);
-        setState({ data, loading: false, error: '' });
+        setState({ data, loading: false, error: null });
       } catch (error) {
-        setState((previous) => ({ ...previous, loading: false, error: error.message }));
+        setState((previous) => ({ ...previous, loading: false, error }));
       }
     },
     [load]

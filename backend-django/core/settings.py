@@ -161,6 +161,7 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['inventario.autenticacion.SessionTokenAuthentication'],
     # A new endpoint is private unless it says otherwise
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'EXCEPTION_HANDLER': 'core.errors.handle_exception',
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     # Intentos permitidos por IP
     'DEFAULT_THROTTLE_RATES': {

@@ -5,13 +5,20 @@ from clients import brevo, gemini
 from domain.auditoria import SEAL_ALERT, Bloque, cadena_es_valida
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pdf_report import build_pdf_buffer
 from request_logging import assign_request_id, configure_logging, logger
 from schemas import AISuggestDTO, EmailSendDTO
 from seguridad import Sesion, UncheckedSession, consumir_uso, fetch_audit_chain, fetch_products
-from service_errors import ServiceError, require_setting
+from service_errors import (
+    ServiceError,
+    report_invalid_request,
+    report_service_error,
+    report_unexpected_errors,
+    require_setting,
+)
 
 configure_logging()
 
@@ -26,7 +33,12 @@ require_setting('BACKEND_URL')
 
 app = FastAPI(title='Microservicio de Reportes e Integración', version='1.0.0')
 
+app.add_exception_handler(ServiceError, report_service_error)
+app.add_exception_handler(RequestValidationError, report_invalid_request)
+
+# The last one added runs first: the request ID must exist before an error is reported.
 # Added before CORS so that unexpected errors also carry the CORS headers and the browser can read them
+app.middleware('http')(report_unexpected_errors)
 app.middleware('http')(assign_request_id)
 
 # Solo el frontend puede llamar a este servicio desde un navegador
@@ -46,11 +58,6 @@ app.add_middleware(
 
 # La página muestra los más recientes; la verificación siempre recorre toda la cadena
 BLOQUES_VISIBLES = 50
-
-
-@app.exception_handler(ServiceError)
-def report_service_error(request: Request, error: ServiceError):
-    return JSONResponse({'detail': error.message}, status_code=error.status_code)
 
 
 @app.get('/health')

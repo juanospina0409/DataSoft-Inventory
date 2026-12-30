@@ -41,7 +41,7 @@ export default function MovementsModal({ product, onClose, onChanged }) {
       });
       setData({ ...EMPTY, tipo: data.tipo });
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
     // Also after a failure: if the connection was lost, the movement may have been saved, and
     // seeing it in the history prevents registering it twice

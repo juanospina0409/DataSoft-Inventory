@@ -15,6 +15,7 @@ import { useLoader } from '../lib/useLoader';
 export default function Empresas() {
   const { isAdmin } = useUser();
   const { data: companies, loading, error, reload } = useLoader(loadCompanies, []);
+  const [deleteError, setDeleteError] = useState(null);
   const [form, setForm] = useState(null); // { company } while the window is open
 
   const handleSaved = () => {
@@ -25,11 +26,12 @@ export default function Empresas() {
   const handleDelete = async ({ nit, nombre }) => {
     const question = `¿Está seguro de que desea eliminar la empresa ${nombre}? Se eliminarán todos sus productos asociados.`;
     if (!confirm(question)) return;
+    setDeleteError(null);
     try {
       await django(`/api/empresas/${encodeURIComponent(nit)}/`, { method: 'DELETE' });
       reload();
     } catch (err) {
-      alert(err.message);
+      setDeleteError(err);
     }
   };
 
@@ -52,7 +54,7 @@ export default function Empresas() {
         )}
       </div>
 
-      <Alert>{error}</Alert>
+      <Alert>{error || deleteError}</Alert>
 
       {loading ? (
         <Loading>Cargando listado...</Loading>

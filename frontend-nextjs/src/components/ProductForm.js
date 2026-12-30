@@ -46,7 +46,7 @@ export default function ProductForm({ product, companies, onClose, onSaved }) {
       });
       setData((previous) => ({ ...previous, caracteristicas: suggested }));
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setSuggesting(false);
     }
@@ -66,7 +66,7 @@ export default function ProductForm({ product, companies, onClose, onSaved }) {
       });
       onSaved();
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
   };
 

@@ -119,7 +119,8 @@ class AutenticacionTests(ApiTestCase):
     def test_perfil_requiere_token(self):
         self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
         self.iniciar_sesion('externo@datatest.com')
-        self.assertEqual(self.client.get('/api/auth/me/').data, {'correo': 'externo@datatest.com', 'rol': 'Externo'})
+        profile = {'correo': 'externo@datatest.com', 'rol': 'Externo', 'es_principal': False}
+        self.assertEqual(self.client.get('/api/auth/me/').data, profile)
 
     def test_registro_cifra_y_no_devuelve_la_password(self):
         respuesta = self.client.post(

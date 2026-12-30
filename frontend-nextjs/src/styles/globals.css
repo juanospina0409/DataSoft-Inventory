@@ -1394,3 +1394,12 @@ textarea.form-control {
     justify-content: flex-start;
   }
 }
+
+/* Technical details of an error */
+.alert small {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}

@@ -42,7 +42,7 @@ export default function Copias() {
       setStatus({ type: 'success', message: `Copia restaurada.${skipped}` });
       reload();
     } catch (err) {
-      setStatus({ type: 'danger', message: err.message });
+      setStatus({ type: 'danger', message: err });
     } finally {
       setRestoringId(null);
     }
