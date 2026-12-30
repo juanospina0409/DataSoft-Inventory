@@ -43,7 +43,8 @@ def _append(previous, action, details):
     return BloqueAuditoriaModel.objects.create(index=index, **_datos_del_bloque(index, action, details, previous.hash))
 
 
-def registrar(action, details, actor):
+def registrar(action, details, actor=None):
+    """Without an actor, the change is recorded as made by the application itself."""
     with transaction.atomic():
         _, chain_created = BloqueAuditoriaModel.objects.get_or_create(
             index=0,
@@ -61,7 +62,8 @@ def registrar(action, details, actor):
             )
 
         # The ID and not the email: any logged-in user can read the chain
-        last = _append(last, action, f'{details} (usuario #{actor.pk})')
+        author = f'usuario #{actor.pk}' if actor else 'sistema'
+        last = _append(last, action, f'{details} ({author})')
         AuditSealModel.objects.update_or_create(
             pk=1, defaults={'index': last.index, 'hash': last.hash, 'signature': sign_seal(last.index, last.hash)}
         )

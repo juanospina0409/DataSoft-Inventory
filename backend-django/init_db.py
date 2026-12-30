@@ -6,6 +6,7 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
 django.setup()
 
 from django.core.management import call_command
+from inventario.demo import load_demo
 from inventario.models import UsuarioModel
 
 
@@ -49,3 +50,5 @@ if __name__ == '__main__':
     call_command('migrate', interactive=False)
     call_command('createcachetable')
     setup_users()
+    if load_demo():
+        print('Datos de ejemplo cargados.')
