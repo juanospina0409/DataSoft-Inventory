@@ -7,8 +7,20 @@ from request_logging import logger
 from service_errors import ServiceError
 
 URL = 'https://generativelanguage.googleapis.com/v1/models/{model}:generateContent'
-DEFAULT_MODEL = 'gemini-2.5-flash'
+DEFAULT_MODEL = 'gemini-3.5-flash-lite'
 TIMEOUT_SECONDS = 12
+
+
+def _failure_message(status_code: int) -> str:
+    """Tells the user whether trying again makes sense. The response of Google only goes to the log."""
+    if status_code == 429:
+        return 'La IA alcanzó su límite de uso por ahora. Intenta de nuevo más tarde.'
+    if status_code >= 500:
+        return 'La IA está saturada en este momento. Intenta de nuevo en unos minutos.'
+    # A retired model or a rejected key: it fails until someone fixes it
+    return (
+        'La IA no está disponible por un problema de configuración. Avisa al administrador: reintentar no lo soluciona.'
+    )
 
 
 def suggest_description(api_key: str, nombre: str, caracteristicas: str) -> str:
@@ -39,7 +51,7 @@ def suggest_description(api_key: str, nombre: str, caracteristicas: str) -> str:
 
     if response.status_code != 200:
         logger.error('Gemini responded %s: %s', response.status_code, response.text)
-        raise ServiceError('El servicio de Inteligencia Artificial no está disponible. Intenta de nuevo más tarde.')
+        raise ServiceError(_failure_message(response.status_code))
 
     try:
         return response.json()['candidates'][0]['content']['parts'][0]['text'].strip()
