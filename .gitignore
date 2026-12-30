@@ -65,6 +65,7 @@ postgres_data/
 AGENTS.md
 CLAUDE.md
 odd/
+Claude outputs/
 
 # Hooks y skills
 .gga

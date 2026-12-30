@@ -421,12 +421,12 @@ body {
   backdrop-filter: blur(8px);
   z-index: 1000;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow-y: auto;
   padding: 1.5rem;
 }
 
 .modal-content {
+  margin: auto; /* Centers it, and lets it scroll if it is taller than the screen */
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 1.25rem;
@@ -534,6 +534,7 @@ body {
   display: inline-block;
   margin-right: 0.5rem;
   margin-bottom: 0.25rem;
+  white-space: nowrap;
 }
 
 /* Search Bar Container */
@@ -854,13 +855,6 @@ textarea.form-control {
 
 .cell-checkbox {
   width: 40px;
-}
-
-.cell-truncated {
-  max-width: 250px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .row-actions {
@@ -1192,4 +1186,211 @@ textarea.form-control {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+}
+
+/* Stock movements */
+.form-hint {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.form-row > .form-hint {
+  align-self: center;
+  margin-bottom: 0;
+}
+
+.movement-stock {
+  color: var(--text-muted);
+  margin-bottom: 1.25rem;
+}
+
+.movement-stock strong {
+  color: var(--text-main);
+  font-size: 1.25rem;
+}
+
+.movement-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 1rem;
+}
+
+/* It scrolls on its own, so that the form and the buttons stay in view */
+.movement-history {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.movement-history .data-table th,
+.movement-history .data-table td {
+  padding: 0.6rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+.movement-history .data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--text-inverse);
+  font-size: 0.75rem;
+}
+
+.cell-date {
+  white-space: nowrap;
+}
+
+.data-table td.stock-in {
+  color: var(--secondary);
+  font-weight: 700;
+}
+
+.data-table td.stock-out {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+/* Table that turns into cards when its columns do not fit. Each cell shows its `data-label` */
+.table-cards .data-table th,
+.table-cards .data-table td {
+  padding: 0.9rem 0.75rem;
+}
+
+.table-cards .data-table th:first-child,
+.table-cards .data-table td:first-child {
+  padding-left: 1.25rem;
+}
+
+.table-cards .data-table th:last-child,
+.table-cards .data-table td:last-child {
+  padding-right: 1.25rem;
+}
+
+.data-table .cell-number {
+  text-align: right;
+}
+
+.text-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 10rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.name-with-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 8rem;
+}
+
+.name-with-badge .own-badge {
+  margin: 0;
+}
+
+.price-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.price-list .price-badge {
+  margin: 0;
+}
+
+.table-cards .cell-actions .btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 1279px) {
+  .table-cards {
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+
+  .table-cards .data-table,
+  .table-cards .data-table td {
+    display: block;
+  }
+
+  .table-cards thead {
+    display: none;
+  }
+
+  .table-cards tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 1rem;
+  }
+
+  .table-cards tr {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 1.25rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+  }
+
+  .table-cards .data-table tbody td {
+    display: grid;
+    grid-template-columns: 7.5rem 1fr;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border: none;
+    background: none;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .table-cards td::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .table-cards .price-list {
+    flex-flow: row wrap;
+  }
+
+  .table-cards .data-table tbody td.cell-checkbox {
+    position: absolute;
+    top: 1rem;
+    right: 1.25rem;
+    display: block;
+    width: auto;
+    padding: 0;
+  }
+
+  /* Leaves room for the checkbox */
+  .table-cards .data-table tbody td.cell-key {
+    padding-right: 2rem;
+  }
+
+  .table-cards .data-table tbody td.cell-actions {
+    display: block;
+    margin-top: auto;
+    padding-top: 1rem;
+  }
+
+  .table-cards .cell-actions::before,
+  .table-cards .cell-checkbox::before {
+    content: none;
+  }
+
+  .table-cards .row-actions {
+    justify-content: flex-start;
+  }
 }

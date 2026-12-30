@@ -8,6 +8,8 @@ loadEnvConfig(path.resolve(__dirname, '..'));
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Docker on Windows does not notify file changes, so Turbopack has to look for them
+  watchOptions: process.env.WATCHPACK_POLLING ? { pollIntervalMs: 1000 } : undefined,
   headers: async () => [
     {
       source: '/:path*',

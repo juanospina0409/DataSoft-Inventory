@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Layers, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { fastapi } from '../lib/api';
 import { useLoader } from '../lib/useLoader';
+import { formatDate } from '../lib/dates';
 
 const STATUS = {
   checking: { color: '148, 163, 184', Icon: RefreshCw, text: 'Verificando la cadena...' },
@@ -38,10 +39,7 @@ function statusOf(ledger, checking, error) {
 
 function Block({ block }) {
   const isGenesis = block.index === 0;
-  const date = new Date(block.timestamp * 1000).toLocaleString('es-CO', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const date = formatDate(block.timestamp * 1000, 'medium');
 
   return (
     <div className={`blockchain-node ${isGenesis ? 'genesis' : ''}`}>
