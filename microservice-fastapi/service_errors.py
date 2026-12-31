@@ -45,7 +45,8 @@ def require_setting(name: str) -> str:
 
 def report_service_error(request: Request, error: ServiceError) -> JSONResponse:
     if error.status_code >= 500:
-        logger.error('%s: %s %s', error.code, error.message, error.cause, exc_info=error.__cause__)
+        place = f'{request.method} {request.url.path}'
+        logger.error('%s: %s: %s %s', place, error.code, error.message, error.cause, exc_info=error.__cause__)
     body = {'detail': error.message, 'code': error.code, 'request_id': request_id.get()}
     if error.cause and request.state.is_main_account:
         body['cause'] = error.cause

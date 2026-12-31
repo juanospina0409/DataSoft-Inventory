@@ -284,6 +284,7 @@ def test_unexpected_errors_are_logged_and_readable_by_the_browser(monkeypatch, c
         'request_id': 'abc-123',
     }
     assert event['request_id'] == 'abc-123'
+    assert event['message'].startswith('POST /api/micro/pdf/generate: unexpected_error: ')
     assert 'RuntimeError: detalle interno' in event['exception']
 
 
