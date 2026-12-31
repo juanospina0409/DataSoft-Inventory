@@ -20,6 +20,7 @@ export default function Productos() {
   const companies = companyList.data;
   const [form, setForm] = useState(null); // { product } while the window is open
   const [movementsOf, setMovementsOf] = useState(null); // Product whose history is open
+  const [problem, setProblem] = useState(null); // Text or error of the last action
   const [selectedIds, setSelectedIds] = useState([]);
 
   // Only the products that the user can delete can be selected
@@ -34,8 +35,9 @@ export default function Productos() {
     setSelectedIds(selectedIds.length === editableIds.length ? [] : editableIds);
 
   const openCreateForm = () => {
-    if (companies.length === 0) alert('Registra una empresa primero para asociarle el producto.');
-    else setForm({});
+    const isMissingCompany = companies.length === 0;
+    setProblem(isMissingCompany && 'Registra una empresa primero para asociarle el producto.');
+    if (!isMissingCompany) setForm({});
   };
 
   const handleSaved = () => {
@@ -45,17 +47,22 @@ export default function Productos() {
 
   const deleteProducts = async (ids, question) => {
     if (!confirm(question)) return;
+    setProblem(null);
 
     const failures = [];
     for (const id of ids) {
       try {
         await django(`/api/productos/${id}/`, { method: 'DELETE' });
       } catch (err) {
-        failures.push(err.message);
+        failures.push(err);
       }
     }
     if (failures.length > 0) {
-      alert(`No se pudieron eliminar ${failures.length} de ${ids.length}: ${failures[0]}`);
+      setProblem(
+        ids.length === 1
+          ? failures[0]
+          : `No se pudieron eliminar ${failures.length} de ${ids.length}: ${failures[0].message}`
+      );
     }
     setSelectedIds((selected) => selected.filter((id) => !ids.includes(id)));
     reload();
@@ -100,7 +107,7 @@ export default function Productos() {
         )}
       </div>
 
-      <Alert>{error || companyList.error}</Alert>
+      <Alert>{error || companyList.error || problem}</Alert>
 
       {loading ? (
         <Loading>Cargando listado...</Loading>

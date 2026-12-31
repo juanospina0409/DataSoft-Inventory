@@ -7,11 +7,11 @@ base de datos porque la memoria de FastAPI se borra cada vez que Render lo suspe
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
+from core.errors import RequestError
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
-from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
@@ -22,9 +22,17 @@ from .models import UsoServicioModel
 ZONA_CUOTA = ZoneInfo('America/Los_Angeles')
 DIAS_HISTORIAL = 30
 
+LIMIT_MESSAGES = {
+    'total': 'Entre todos los usuarios ya se hicieron los {} usos de hoy.',
+    'ip': 'Desde tu red ya se hicieron los {} usos de hoy.',
+    'equipo': 'Desde este equipo ya se hicieron los {} usos de hoy.',
+}
+
 
 class EsServicioInterno(BasePermission):
     """Solo FastAPI conoce la clave: así nadie puede falsificar su equipo o su IP."""
+
+    message = 'Django no reconoció la clave interna de FastAPI.'
 
     def has_permission(self, request, view):
         clave = settings.INTERNAL_API_KEY
@@ -36,7 +44,7 @@ def _anonimizar(valor):
 
 
 def consumir(servicio, equipo, ip):
-    """Registra un uso y devuelve cuántos le quedan al equipo, o None si se alcanzó algún límite."""
+    """Registra un uso y devuelve cuántos le quedan al equipo. Falla si se alcanzó algún límite."""
     limites = settings.LIMITES_USO[servicio]
     hoy = timezone.localdate(timezone=ZONA_CUOTA)
     # 'total' va primero: su bloqueo pone en fila los usos simultáneos
@@ -53,7 +61,8 @@ def consumir(servicio, equipo, ip):
             UsoServicioModel.objects.get_or_create(fecha=hoy, servicio=servicio, clave=clave)
             contador = UsoServicioModel.objects.select_for_update().get(fecha=hoy, servicio=servicio, clave=clave)
             if contador.cantidad >= limite:
-                return None
+                message = LIMIT_MESSAGES[clave.split(':')[0]].format(limite)
+                raise RequestError(f'{message} Se renuevan en la madrugada.', 'daily_limit', 429)
             contadores.append(contador)
 
         for contador in contadores:
@@ -68,13 +77,10 @@ def consumir(servicio, equipo, ip):
 @permission_classes([EsServicioInterno, IsAuthenticated])
 def registrar_uso(request, servicio):
     if servicio not in settings.LIMITES_USO:
-        return Response({'error': 'Servicio desconocido'}, status=status.HTTP_404_NOT_FOUND)
+        raise RequestError('Servicio desconocido', 'unknown_service', 404)
 
     ip = str(request.data.get('ip') or '')
     if not ip:
-        return Response({'error': 'Falta la IP'}, status=status.HTTP_400_BAD_REQUEST)
+        raise RequestError('Falta la IP', 'missing_ip')
 
-    restantes = consumir(servicio, str(request.data.get('equipo') or ''), ip)
-    if restantes is None:
-        return Response({'error': 'Límite diario alcanzado'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-    return Response({'restantes': restantes})
+    return Response({'restantes': consumir(servicio, str(request.data.get('equipo') or ''), ip)})

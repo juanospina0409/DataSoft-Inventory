@@ -28,7 +28,7 @@ export default function CompanyForm({ company, onClose, onSaved }) {
       });
       onSaved();
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
   };
 

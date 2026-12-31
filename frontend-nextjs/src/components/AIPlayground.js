@@ -24,7 +24,7 @@ export default function AIPlayground() {
         })
       );
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setLoading(false);
     }

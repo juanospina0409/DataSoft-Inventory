@@ -8,7 +8,6 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
 
 HEADER = 'X-Request-ID'
 VALID_ID = re.compile(r'[A-Za-z0-9-]{1,64}')
@@ -45,9 +44,6 @@ async def assign_request_id(request: Request, call_next):
     previous = request_id.set(current)
     try:
         response = await call_next(request)
-    except Exception:
-        logger.exception('Unexpected error: %s %s', request.method, request.url.path)
-        response = JSONResponse({'detail': 'Ocurrió un error inesperado. Intenta de nuevo.'}, status_code=500)
     finally:
         request_id.reset(previous)
     response.headers[HEADER] = current

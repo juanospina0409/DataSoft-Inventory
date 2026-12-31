@@ -5,9 +5,11 @@ from http.cookiejar import DefaultCookiePolicy
 from typing import Annotated
 
 import requests
-from fastapi import Depends, Header, HTTPException, Request
-from request_logging import HEADER, logger, request_id
+from clients.http_errors import json_object, rejected, unreachable
+from fastapi import Depends, Header, Request
+from request_logging import HEADER, request_id
 from schemas import ProductoDTO
+from service_errors import ServiceError
 
 LARGO_MAXIMO_EQUIPO = 64
 
@@ -24,18 +26,29 @@ def _consultar_django(metodo: str, ruta: str, token: str, **opciones) -> request
     try:
         # Margen amplio: Render puede tardar en despertar al backend
         respuesta = django_http.request(metodo, f'{backend}{ruta}', headers=headers, timeout=60, **opciones)
-    except requests.exceptions.RequestException:
-        logger.exception('Could not reach Django')
-        raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
-    if respuesta.status_code == 401:
-        raise HTTPException(status_code=401, detail='Tu sesión no es válida. Vuelve a iniciar sesión.')
+    except requests.exceptions.RequestException as error:
+        raise unreachable('Django', error) from error
+    if respuesta.status_code >= 400:
+        raise _django_error(respuesta)
     return respuesta
+
+
+def _django_error(response: requests.Response) -> ServiceError:
+    """Django already explains its errors, and only sends the cause to whoever can see it."""
+    body = json_object(response)
+    # The browser must act on these two. Any other one is a failure between the servers
+    status_code = response.status_code if response.status_code in (401, 429) else 503
+    if not body.get('detail'):
+        error = rejected('Django', response)
+        error.status_code = status_code
+        return error
+    return ServiceError(body['detail'], body.get('code', 'django_error'), status_code, body.get('cause', ''))
 
 
 def require_token(authorization: Annotated[str, Header()] = '') -> str:
     """Only checks that there is a token, not that it is valid."""
     if not authorization:
-        raise HTTPException(status_code=401, detail='Debes iniciar sesión para usar esta función.')
+        raise ServiceError('Debes iniciar sesión para usar esta función.', 'not_authenticated', 401)
     return authorization
 
 
@@ -43,10 +56,10 @@ def require_token(authorization: Annotated[str, Header()] = '') -> str:
 UncheckedSession = Annotated[str, Depends(require_token)]
 
 
-def exigir_sesion(authorization: UncheckedSession) -> str:
+def exigir_sesion(request: Request, authorization: UncheckedSession) -> str:
     """Devuelve el encabezado de autorización después de comprobarlo con Django."""
-    if _consultar_django('GET', '/api/auth/me/', authorization).status_code != 200:
-        raise HTTPException(status_code=503, detail='No se pudo verificar la sesión. Intenta de nuevo en un momento.')
+    profile = _consultar_django('GET', '/api/auth/me/', authorization).json()
+    request.state.is_main_account = profile.get('es_principal', False)
     return authorization
 
 
@@ -71,21 +84,11 @@ def consumir_uso(servicio: str, request: Request, sesion: str) -> int:
             'ip': _ip_del_visitante(request),
         },
     )
-    if respuesta.status_code == 429:
-        raise HTTPException(
-            status_code=429, detail='Se alcanzó el límite de usos de hoy para esta función. Vuelve a intentarlo mañana.'
-        )
-    if respuesta.status_code != 200:
-        logger.error('Django rejected the use of %s: %s. Check INTERNAL_API_KEY.', servicio, respuesta.status_code)
-        raise HTTPException(status_code=503, detail='Esta función no está disponible en este momento.')
     return respuesta.json()['restantes']
 
 
 def fetch_products(sesion: str) -> list[ProductoDTO]:
     response = _consultar_django('GET', '/api/productos/', sesion)
-    if response.status_code != 200:
-        logger.error('Django responded %s when listing the products', response.status_code)
-        raise HTTPException(status_code=503, detail='No se pudo leer el inventario. Intenta de nuevo en un momento.')
     return [ProductoDTO(**product, empresa_nombre=product['empresa_detalle']['nombre']) for product in response.json()]
 
 
@@ -94,6 +97,6 @@ def fetch_audit_chain(sesion: str) -> tuple[list[dict], bool]:
     response = _consultar_django('GET', '/api/auditoria/', sesion)
     seal = response.headers.get('X-Audit-Seal')
     # Without the seal there is no way to know, so it is not reported as valid nor as altered
-    if response.status_code != 200 or seal is None:
-        raise HTTPException(status_code=503, detail='No se pudo leer el libro de auditoría.')
+    if seal is None:
+        raise ServiceError('Django no informó si la cadena conserva su sello.', 'missing_seal', 503)
     return response.json(), seal == 'valid'

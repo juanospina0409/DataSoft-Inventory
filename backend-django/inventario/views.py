@@ -1,3 +1,4 @@
+from core.errors import RequestError
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import transaction
@@ -127,11 +128,11 @@ def login_usuario(request):
     password = str(request.data.get('password') or '')
 
     if not correo or not password:
-        return Response({'error': 'Debe proporcionar correo y contraseña'}, status=status.HTTP_400_BAD_REQUEST)
+        raise RequestError('Debe proporcionar correo y contraseña', 'missing_credentials')
 
     user = authenticate(username=correo, password=password)
     if not user:
-        return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_400_BAD_REQUEST)
+        raise RequestError('Credenciales inválidas', 'invalid_credentials')
 
     token, session = start_session(user)
     return Response(
@@ -151,7 +152,8 @@ def login_usuario(request):
 # ==========================================
 @api_view(['GET'])
 def obtener_perfil(request):
-    return Response({'correo': request.user.correo, 'rol': request.user.rol}, status=status.HTTP_200_OK)
+    user = request.user
+    return Response({'correo': user.correo, 'rol': user.rol, 'es_principal': user.is_admin})
 
 
 @api_view(['GET'])

@@ -19,6 +19,25 @@ client = TestClient(app, headers={'Authorization': 'Token sesion-valida', 'X-Equ
 anonimo = TestClient(app)
 
 
+def answer(status_code, body=None, **extra):
+    """Response of another service. A text body is one that is not JSON."""
+    is_text = isinstance(body, str)
+
+    def read():
+        return json.loads(body) if is_text else body
+
+    return SimpleNamespace(status_code=status_code, text=body if is_text else json.dumps(body), json=read, **extra)
+
+
+SUGGESTION = {'nombre': 'Portátil', 'caracteristicas': '16GB'}
+
+
+def suggest(monkeypatch, gemini_response, **request):
+    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
+    monkeypatch.setattr(requests, 'post', lambda url, **kwargs: gemini_response)
+    return client.post('/api/micro/ai/suggest', json=SUGGESTION, **request)
+
+
 def product(**changes):
     return {
         'id': 1,
@@ -52,22 +71,21 @@ def django(monkeypatch):
         bloques=crear_cadena(3),
         audit_headers={'X-Audit-Seal': 'valid'},
         products=(200, [product()]),
+        is_main_account=False,
     )
 
     def request_falso(metodo, url, headers, **opciones):
         estado.request_ids.append(headers['X-Request-ID'])
         if headers['Authorization'] != 'Token sesion-valida':
-            return SimpleNamespace(status_code=401)
+            return answer(401, {'detail': 'Tu sesión venció.', 'code': 'authentication_failed'})
         if url.endswith('/api/auth/me/'):
-            return SimpleNamespace(status_code=200)
+            return answer(200, {'es_principal': estado.is_main_account})
         if url.endswith('/api/auditoria/'):
-            return SimpleNamespace(status_code=200, json=lambda: estado.bloques, headers=estado.audit_headers)
+            return answer(200, estado.bloques, headers=estado.audit_headers)
         if url.endswith('/api/productos/'):
-            status_code, products = estado.products
-            return SimpleNamespace(status_code=status_code, json=lambda: products)
+            return answer(*estado.products)
         estado.usos.append((url.split('/api/')[1], headers['X-Clave-Interna'], opciones['json']))
-        codigo, datos = estado.respuesta_uso
-        return SimpleNamespace(status_code=codigo, json=lambda: datos)
+        return answer(*estado.respuesta_uso)
 
     monkeypatch.setenv('INTERNAL_API_KEY', 'clave-interna')
     monkeypatch.setattr(django_http, 'request', request_falso)
@@ -90,7 +108,7 @@ def reported(monkeypatch):
 @pytest.fixture
 def brevo(monkeypatch):
     """Simulates Brevo: the tests never send a real email."""
-    state = SimpleNamespace(sent=[], response=SimpleNamespace(status_code=201, text=''))
+    state = SimpleNamespace(sent=[], response=answer(201, {}))
 
     def fake_post(url, **kwargs):
         state.sent.append((url, kwargs['json']))
@@ -172,7 +190,7 @@ def test_reports_when_django_cannot_list_the_products(django):
     django.products = (500, None)
     response = client.post('/api/micro/pdf/generate', json={})
     assert response.status_code == 503
-    assert 'No se pudo leer el inventario' in response.json()['detail']
+    assert response.json()['detail'] == 'Django respondió con el error 500.'
 
 
 def test_verifica_la_cadena_que_escribe_django(django):
@@ -233,11 +251,21 @@ def test_a_failure_of_our_own_does_not_use_up_an_attempt(django, brevo):
     assert (django.usos, brevo.sent) == ([], [])
 
 
-def test_brevo_errors_are_not_shown_to_the_user(brevo):
-    brevo.response = SimpleNamespace(status_code=401, text='IP no autorizada 1.2.3.4')
-    response = client.post('/api/micro/email/send-pdf', json={'email': 'a@example.com'})
-    assert response.status_code == 502
-    assert response.json() == {'detail': 'No se pudo enviar el correo. Intenta de nuevo en un momento.'}
+def test_only_the_main_account_sees_what_brevo_answered(brevo, django):
+    # Brevo includes the address of the server in this one
+    brevo.response = answer(401, {'code': 'unauthorized', 'message': 'unrecognised IP address 1.2.3.4'})
+    body = {'email': 'a@example.com'}
+    response = client.post('/api/micro/email/send-pdf', json=body, headers={'X-Request-ID': 'abc-123'})
+    visible = {
+        'detail': 'Brevo respondió con el error 401 unauthorized.',
+        'code': 'service_rejected',
+        'request_id': 'abc-123',
+    }
+    assert (response.status_code, response.json()) == (502, visible)
+
+    django.is_main_account = True
+    response = client.post('/api/micro/email/send-pdf', json=body, headers={'X-Request-ID': 'abc-123'})
+    assert response.json() == {**visible, 'cause': 'unrecognised IP address 1.2.3.4'}
 
 
 def test_unexpected_errors_are_logged_and_readable_by_the_browser(monkeypatch, capsys):
@@ -250,19 +278,20 @@ def test_unexpected_errors_are_logged_and_readable_by_the_browser(monkeypatch, c
     response = client.post('/api/micro/pdf/generate', json={}, headers={'Origin': origin, 'X-Request-ID': 'abc-123'})
     event = json.loads(capsys.readouterr().err)
     assert (response.status_code, response.headers['access-control-allow-origin']) == (500, origin)
-    assert 'detalle interno' not in response.text
+    assert response.json() == {
+        'detail': 'Error inesperado en FastAPI (RuntimeError).',
+        'code': 'unexpected_error',
+        'request_id': 'abc-123',
+    }
     assert event['request_id'] == 'abc-123'
+    assert event['message'].startswith('POST /api/micro/pdf/generate: unexpected_error: ')
     assert 'RuntimeError: detalle interno' in event['exception']
 
 
 def test_ia_devuelve_la_sugerencia(monkeypatch):
     # Se simula Gemini: la prueba no consume cuota
     respuesta = {'candidates': [{'content': {'parts': [{'text': ' Descripción mejorada \n'}]}}]}
-    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
-    monkeypatch.setattr(
-        requests, 'post', lambda url, **kwargs: SimpleNamespace(status_code=200, json=lambda: respuesta)
-    )
-    response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
+    response = suggest(monkeypatch, answer(200, respuesta))
     assert response.status_code == 200
     assert response.json() == {'suggested': 'Descripción mejorada', 'restantes': 3}
 
@@ -272,7 +301,7 @@ def test_asks_gemini_for_plain_text(monkeypatch):
 
     def fake_post(url, **kwargs):
         prompts.append(kwargs['json']['contents'][0]['parts'][0]['text'])
-        return SimpleNamespace(status_code=500, text='')
+        return answer(500, '')
 
     monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
     monkeypatch.setattr(requests, 'post', fake_post)
@@ -285,7 +314,7 @@ def test_the_gemini_model_can_be_changed(monkeypatch):
 
     def fake_post(url, **kwargs):
         urls.append(url)
-        return SimpleNamespace(status_code=500, text='')
+        return answer(500, '')
 
     monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
     monkeypatch.setattr(requests, 'post', fake_post)
@@ -308,44 +337,75 @@ def test_the_gemini_model_can_be_changed(monkeypatch):
 def test_without_its_key_a_service_is_unavailable(setting, path, body, django, monkeypatch):
     monkeypatch.delenv(setting, raising=False)
     response = client.post(path, json=body)
-    assert response.status_code == 503
+    assert (response.status_code, response.json()['code']) == (503, 'missing_setting')
     assert setting not in response.text
     assert django.usos == []
 
+    django.is_main_account = True
+    assert client.post(path, json=body).json()['cause'] == f'{setting} is not set'
+
+
+RETIRED_MODEL = {'error': {'code': 404, 'message': 'This model is no longer available', 'status': 'NOT_FOUND'}}
+
 
 @pytest.mark.parametrize(
-    'gemini_response',
+    'gemini_response, detail, cause',
     [
-        SimpleNamespace(status_code=403, text='detalle interno'),
-        SimpleNamespace(status_code=200, text='x', json=lambda: {'candidates': [{'finishReason': 'SAFETY'}]}),
-        SimpleNamespace(status_code=200, text='x', json=lambda: {'promptFeedback': {'blockReason': 'SAFETY'}}),
-        SimpleNamespace(status_code=200, text='x', json=lambda: {'candidates': []}),
+        (
+            answer(404, RETIRED_MODEL),
+            'Google Gemini respondió con el error 404 NOT_FOUND.',
+            'This model is no longer available',
+        ),
+        # A proxy in between can answer with something that is not JSON
+        (answer(502, '<html>'), 'Google Gemini respondió con el error 502.', '<html>'),
+        (
+            answer(200, {'promptFeedback': {'blockReason': 'SAFETY'}}),
+            'Google Gemini no devolvió texto (motivo: SAFETY).',
+            'blockReason',
+        ),
+        (
+            answer(200, {'candidates': [{'finishReason': 'MAX_TOKENS'}]}),
+            'Google Gemini no devolvió texto (motivo: MAX_TOKENS).',
+            'MAX_TOKENS',
+        ),
+        (answer(200, {'candidates': []}), 'Google Gemini no devolvió texto (motivo: respuesta vacía).', 'candidates'),
     ],
 )
-def test_gemini_failures_have_a_clear_message(gemini_response, monkeypatch):
-    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
-    monkeypatch.setattr(requests, 'post', lambda url, **kwargs: gemini_response)
-    response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
-    assert response.status_code == 502
-    assert 'IA' in response.json()['detail'] or 'Inteligencia Artificial' in response.json()['detail']
-    assert 'detalle interno' not in response.text
-
-
-@pytest.mark.parametrize(
-    'status_code, expected',
-    [(404, 'configuración'), (400, 'configuración'), (429, 'límite de uso'), (503, 'saturada')],
-)
-def test_the_message_says_whether_to_try_again(status_code, expected, monkeypatch, capsys):
+def test_a_gemini_failure_says_which_one_it_was(gemini_response, detail, cause, django, monkeypatch, capsys):
     configure_logging()  # To write where capsys can read it
-    monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
-    monkeypatch.setattr(
-        requests, 'post', lambda url, **kwargs: SimpleNamespace(status_code=status_code, text='detalle interno')
+    response = suggest(monkeypatch, gemini_response)
+    assert (response.status_code, response.json()['detail']) == (502, detail)
+    assert 'cause' not in response.json()
+    assert cause in json.loads(capsys.readouterr().err)['message']
+
+    django.is_main_account = True
+    assert cause in suggest(monkeypatch, gemini_response).json()['cause']
+
+
+def test_the_cause_never_includes_a_key(django, monkeypatch, capsys):
+    configure_logging()
+    django.is_main_account = True
+    response = suggest(monkeypatch, answer(400, {'error': {'message': 'Invalid key: clave-de-prueba'}}))
+    assert response.json()['cause'] == 'Invalid key: ***'
+    assert 'clave-de-prueba' not in capsys.readouterr().err
+
+
+def test_invalid_data_says_which_field(django):
+    response = client.post('/api/micro/email/send-pdf', json={'email': 'no es un correo'})
+    assert (response.status_code, response.json()['detail']) == (422, 'Datos no válidos: email.')
+
+
+def test_the_errors_of_django_arrive_complete(django):
+    django.products = (
+        500,
+        {'detail': 'Error inesperado en Django (OperationalError).', 'code': 'x', 'cause': 'timeout'},
     )
-    response = client.post('/api/micro/ai/suggest', json={'nombre': 'Portátil', 'caracteristicas': '16GB'})
-    assert expected in response.json()['detail']
-    assert 'detalle interno' not in response.text
-    # Whoever fixes it finds the cause in the log
-    assert f'Gemini responded {status_code}: detalle interno' in capsys.readouterr().err
+    django.is_main_account = True
+    data = client.post('/api/micro/pdf/generate', json={}).json()
+    assert (data['detail'], data['code'], data['cause']) == (*django.products[1].values(),)
+
+    django.products = (502, '<html>Bad Gateway</html>')
+    assert client.post('/api/micro/pdf/generate', json={}).json()['detail'] == 'Django respondió con el error 502.'
 
 
 def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys):
@@ -366,8 +426,9 @@ def test_a_connection_failure_does_not_reveal_the_gemini_key(monkeypatch, capsys
 
     assert response.status_code == 503
     assert sent_headers[0]['x-goog-api-key'] == 'secret-key'
+    assert response.json()['detail'] == 'Google Gemini no respondió (ConnectionError).'
     assert '127.0.0.1' not in response.text  # Internal details are not revealed either
-    assert 'Could not connect to Gemini' in logged
+    assert '127.0.0.1' in logged
     assert 'secret-key' not in response.text + logged
 
 
@@ -392,7 +453,8 @@ RUTAS_PROTEGIDAS = [
 @pytest.mark.parametrize('metodo, ruta, datos', RUTAS_PROTEGIDAS)
 def test_exige_una_sesion_valida(metodo, ruta, datos, django):
     assert anonimo.request(metodo, ruta, json=datos).status_code == 401
-    assert anonimo.request(metodo, ruta, json=datos, headers={'Authorization': 'Token falso'}).status_code == 401
+    response = anonimo.request(metodo, ruta, json=datos, headers={'Authorization': 'Token falso'})
+    assert (response.status_code, response.json()['detail']) == (401, 'Tu sesión venció.')
     assert django.usos == []
 
 
@@ -411,9 +473,10 @@ def test_sin_usos_disponibles_no_llama_a_gemini_ni_a_brevo(codigo_django, espera
     monkeypatch.setenv('GEMINI_API_KEY', 'clave-de-prueba')
     monkeypatch.setenv('BREVO_API_KEY', 'clave-de-prueba')
     monkeypatch.setattr(requests, 'post', post_prohibido)
-    django.respuesta_uso = (codigo_django, {})
+    django.respuesta_uso = (codigo_django, {'detail': 'Motivo que da Django', 'code': 'x'})
     for _, ruta, datos in RUTAS_PROTEGIDAS[1:3]:
-        assert client.post(ruta, json=datos).status_code == esperado
+        response = client.post(ruta, json=datos)
+        assert (response.status_code, response.json()['detail']) == (esperado, 'Motivo que da Django')
 
 
 def test_informa_a_django_el_equipo_y_la_ip_real(django, monkeypatch):
@@ -432,7 +495,8 @@ def test_si_django_no_responde_no_deja_pasar(monkeypatch):
         raise requests.exceptions.ConnectionError
 
     monkeypatch.setattr(django_http, 'request', sin_conexion)
-    assert client.get('/api/micro/blockchain/ledger').status_code == 503
+    response = client.get('/api/micro/blockchain/ledger')
+    assert (response.status_code, response.json()['detail']) == (503, 'Django no respondió (ConnectionError).')
 
 
 @pytest.mark.parametrize(

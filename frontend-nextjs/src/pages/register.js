@@ -37,11 +37,7 @@ export default function Register() {
       setSuccess('Usuario registrado correctamente. Ahora puedes iniciar sesión.');
       setData(EMPTY);
     } catch (err) {
-      setError(
-        err.status === 429
-          ? 'Se crearon demasiadas cuentas desde esta red. Vuelve a intentarlo mañana.'
-          : err.message
-      );
+      setError(err);
     } finally {
       setLoading(false);
     }

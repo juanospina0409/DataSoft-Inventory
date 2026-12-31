@@ -215,6 +215,19 @@ npm run test:e2e
 
 Django y FastAPI escriben cada evento en la consola como una línea JSON. Los errores 500 de Django incluyen su causa en `exception`. El campo `request_id` es el mismo valor del encabezado `X-Request-ID` de la respuesta, y FastAPI se lo envía a Django: sirve para seguir una petición en los dos servicios.
 
+### Errores
+
+Los dos servicios responden los errores con la misma forma:
+
+| Campo | Contenido |
+|---|---|
+| `detail` | Qué falló, por ejemplo `Google Gemini respondió con el error 404 NOT_FOUND.` |
+| `code` | Identificador fijo del error, por ejemplo `service_rejected` |
+| `request_id` | Referencia para buscarlo en los logs |
+| `cause` | Lo que respondió el servicio o la excepción. **Solo lo recibe la cuenta principal**, porque puede incluir datos internos |
+
+Los errores de un formulario tienen otra forma: una lista de mensajes por cada campo.
+
 ### Integración continua (CI)
 
 GitHub Actions ejecuta [`ci.yml`](.github/workflows/ci.yml) en cada PR, en cada push a `main` y todos los lunes. Comprueba el estilo, las migraciones, las pruebas, el build del frontend, y que las tres imágenes Docker se construyan y arranquen.

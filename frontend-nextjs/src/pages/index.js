@@ -1,5 +1,6 @@
 import Head from 'next/head';
 import { Box, Building2 } from 'lucide-react';
+import Alert from '../components/Alert';
 import Layout from '../components/Layout';
 import QuickAction from '../components/QuickAction';
 import { django } from '../lib/api';
@@ -19,7 +20,7 @@ function describeAccess({ isAdmin, esPrincipal }) {
 
 export default function Home() {
   const user = useUser();
-  const { data: totals, loading } = useLoader(loadSummary, {});
+  const { data: totals, loading, error } = useLoader(loadSummary, {});
   const show = (total) => (loading ? '...' : (total ?? '—'));
 
   return (
@@ -45,6 +46,8 @@ export default function Home() {
           {describeAccess(user)}
         </p>
       </div>
+
+      <Alert>{error}</Alert>
 
       <div className="dashboard-grid">
         <div className="stat-card">

@@ -3,14 +3,11 @@
 import base64
 import os
 
-import requests
-from request_logging import logger
-from service_errors import ServiceError
+from .http_errors import post
 
 URL = 'https://api.brevo.com/v3/smtp/email'
 TIMEOUT_SECONDS = 15
 DEFAULT_SENDER = 'ohdude040904@gmail.com'
-FAILURE_MESSAGE = 'No se pudo enviar el correo. Intenta de nuevo en un momento.'
 
 EMAIL_BODY = """
     <h3>Hola,</h3>
@@ -29,14 +26,5 @@ def send_report(api_key: str, recipient: str, pdf: bytes) -> None:
         'htmlContent': EMAIL_BODY,
         'attachment': [{'name': 'reporte_inventario.pdf', 'content': base64.b64encode(pdf).decode('ascii')}],
     }
-    try:
-        response = requests.post(
-            URL, headers={'api-key': api_key, 'Accept': 'application/json'}, json=payload, timeout=TIMEOUT_SECONDS
-        )
-    except requests.exceptions.RequestException:
-        logger.exception('Could not connect to Brevo')
-        raise ServiceError(FAILURE_MESSAGE)
-
-    if response.status_code not in (200, 201):
-        logger.error('Brevo responded %s: %s', response.status_code, response.text)
-        raise ServiceError(FAILURE_MESSAGE)
+    headers = {'api-key': api_key, 'Accept': 'application/json'}
+    post('Brevo', URL, headers, payload, TIMEOUT_SECONDS)

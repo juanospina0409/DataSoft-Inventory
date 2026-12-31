@@ -13,11 +13,16 @@ const FIELD_LABELS = {
   telefono: 'Teléfono',
 };
 
-/** Failed request. Its message is written for the user. */
+/**
+ * Failed request. Its message is written for the user. The rest helps to find the problem: `cause` only
+ * comes for the main account, and `requestId` is the one in the logs of both services.
+ */
 export class ApiError extends Error {
-  constructor(message, status) {
-    super(message);
+  constructor(message, { status, code, cause, requestId } = {}) {
+    super(message, { cause });
     this.status = status;
+    this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -40,7 +45,7 @@ function readMessage(data) {
     .join(' ');
 }
 
-async function send(url, { method = 'GET', body, headers } = {}) {
+async function send(service, url, { method = 'GET', body, headers } = {}) {
   const token = getToken();
   let response;
   try {
@@ -55,26 +60,29 @@ async function send(url, { method = 'GET', body, headers } = {}) {
     });
   } catch (error) {
     console.error(error);
-    throw new ApiError('No se pudo conectar con el servidor. Intenta de nuevo en un momento.');
+    const reason = navigator.onLine ? '' : ' Este equipo no tiene conexión a internet.';
+    throw new ApiError(`No se pudo conectar con ${service}.${reason}`, { cause: error.message });
   }
   if (response.ok) return response;
 
   if (response.status === 401 && token) {
     endSession();
     window.location.assign('/login');
-    throw new ApiError('Tu sesión venció. Vuelve a iniciar sesión.', 401);
+    throw new ApiError('Tu sesión venció. Vuelve a iniciar sesión.', { status: 401 });
   }
   const data = await response.json().catch(() => null);
-  throw new ApiError(
-    readMessage(data) || `No se pudo completar la operación (error ${response.status}).`,
-    response.status
-  );
+  throw new ApiError(readMessage(data) || `${service} respondió con el error ${response.status}.`, {
+    status: response.status,
+    code: data?.code,
+    cause: data?.cause,
+    requestId: data?.request_id,
+  });
 }
 
 /** Calls the Django API and returns its JSON. Throws an ApiError if it fails. */
 export async function django(path, options) {
   try {
-    const response = await send(`${DJANGO_URL}${path}`, options);
+    const response = await send('Django', `${DJANGO_URL}${path}`, options);
     return response.status === 204 ? null : await response.json();
   } finally {
     // Any change can affect several lists: deleting a company also deletes its products. Even if it
@@ -96,7 +104,7 @@ function deviceId() {
 }
 
 const sendToFastapi = (path, options) =>
-  send(`${FASTAPI_URL}${path}`, { ...options, headers: { 'X-Equipo': deviceId() } });
+  send('FastAPI', `${FASTAPI_URL}${path}`, { ...options, headers: { 'X-Equipo': deviceId() } });
 
 /**
  * Render suspends FastAPI when nobody uses it, and starting it takes about 15 seconds. Calling it

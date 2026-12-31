@@ -39,6 +39,7 @@ function saveFile(blob, filename) {
 export default function Inventario() {
   const { data: products, loading, error } = useLoader(loadProducts, []);
   const [searchTerm, setSearchTerm] = useState('');
+  const [downloadError, setDownloadError] = useState(null);
   const [downloading, setDownloading] = useState(false);
   const isEmpty = products.length === 0;
 
@@ -46,11 +47,12 @@ export default function Inventario() {
 
   const handleDownload = async () => {
     setDownloading(true);
+    setDownloadError(null);
     try {
       const pdf = await fastapiFile('/api/micro/pdf/generate', { method: 'POST', body: {} });
       saveFile(pdf, `reporte_inventario_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (err) {
-      alert(err.message);
+      setDownloadError(err);
     } finally {
       setDownloading(false);
     }
@@ -79,7 +81,7 @@ export default function Inventario() {
         </button>
       </div>
 
-      <Alert>{error}</Alert>
+      <Alert>{error || downloadError}</Alert>
 
       <SendReportForm disabled={isEmpty} />
 

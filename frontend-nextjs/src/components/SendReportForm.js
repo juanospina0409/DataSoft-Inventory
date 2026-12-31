@@ -20,7 +20,7 @@ export default function SendReportForm({ disabled }) {
       setStatus({ type: 'success', message });
       setEmail('');
     } catch (err) {
-      setStatus({ type: 'danger', message: err.message });
+      setStatus({ type: 'danger', message: err });
     } finally {
       setSending(false);
     }

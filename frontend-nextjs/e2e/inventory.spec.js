@@ -32,6 +32,19 @@ test('the demo account can browse but not edit', async ({ page }) => {
   await expect(page.getByText('Cargando listado...')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Registrar Producto' })).toHaveCount(0);
   await expect(page.getByTitle('Editar')).toHaveCount(0);
+
+  // A failure says what happened and how to find it in the logs
+  const failure = { code: 'unexpected_error', request_id: 'abc-123', cause: 'OperationalError: x' };
+  await page.route('**/api/summary/', (route) =>
+    route.fulfill({ status: 500, json: { detail: 'Error inesperado en Django.', ...failure } })
+  );
+  await page.goto('/');
+  for (const text of ['Error inesperado en Django.', failure.cause, 'Referencia: abc-123']) {
+    await expect(page.locator('.alert-danger')).toContainText(text);
+  }
+  await page.route('**/api/summary/', (route) => route.abort());
+  await page.reload();
+  await expect(page.locator('.alert-danger')).toContainText('No se pudo conectar con Django.');
 });
 
 test('opening the app wakes FastAPI only once', async ({ page }) => {

@@ -2,25 +2,13 @@
 
 import os
 
-import requests
-from request_logging import logger
 from service_errors import ServiceError
+
+from .http_errors import json_object, post
 
 URL = 'https://generativelanguage.googleapis.com/v1/models/{model}:generateContent'
 DEFAULT_MODEL = 'gemini-3.5-flash-lite'
 TIMEOUT_SECONDS = 12
-
-
-def _failure_message(status_code: int) -> str:
-    """Tells the user whether trying again makes sense. The response of Google only goes to the log."""
-    if status_code == 429:
-        return 'La IA alcanzó su límite de uso por ahora. Intenta de nuevo más tarde.'
-    if status_code >= 500:
-        return 'La IA está saturada en este momento. Intenta de nuevo en unos minutos.'
-    # A retired model or a rejected key: it fails until someone fixes it
-    return (
-        'La IA no está disponible por un problema de configuración. Avisa al administrador: reintentar no lo soluciona.'
-    )
 
 
 def suggest_description(api_key: str, nombre: str, caracteristicas: str) -> str:
@@ -33,29 +21,28 @@ def suggest_description(api_key: str, nombre: str, caracteristicas: str) -> str:
         # The pages show the text as it comes: Markdown marks would be visible
         f'Escríbela en texto plano, sin formato Markdown: nada de asteriscos, títulos ni listas.'
     )
-    try:
+    response = post(
+        'Google Gemini',
+        # Google retires its models from time to time: this allows changing it without a new version
+        URL.format(model=os.getenv('GEMINI_MODEL') or DEFAULT_MODEL),
         # The key goes in a header: in the URL it would show up in error messages and logs
-        response = requests.post(
-            # Google retires its models from time to time: this allows changing it without a new version
-            URL.format(model=os.getenv('GEMINI_MODEL') or DEFAULT_MODEL),
-            headers={'x-goog-api-key': api_key},
-            json={'contents': [{'parts': [{'text': prompt}]}]},
-            timeout=TIMEOUT_SECONDS,
-        )
-    except requests.exceptions.RequestException:
-        logger.exception('Could not connect to Gemini')
-        raise ServiceError(
-            'No se pudo conectar con el servicio de Inteligencia Artificial. Intenta de nuevo en un momento.',
-            status_code=503,
-        )
-
-    if response.status_code != 200:
-        logger.error('Gemini responded %s: %s', response.status_code, response.text)
-        raise ServiceError(_failure_message(response.status_code))
-
+        headers={'x-goog-api-key': api_key},
+        payload={'contents': [{'parts': [{'text': prompt}]}]},
+        timeout=TIMEOUT_SECONDS,
+    )
+    body = json_object(response)
     try:
-        return response.json()['candidates'][0]['content']['parts'][0]['text'].strip()
-    except (KeyError, IndexError, TypeError, ValueError):
-        # For example, when Gemini blocks the answer with its safety filters
-        logger.error('Gemini returned no text: %s', response.text)
-        raise ServiceError('La IA no pudo generar una descripción. Prueba con otro texto.')
+        return body['candidates'][0]['content']['parts'][0]['text'].strip()
+    except (KeyError, IndexError, TypeError) as error:
+        raise ServiceError(
+            f'Google Gemini no devolvió texto (motivo: {_reason_without_text(body)}).',
+            'empty_answer',
+            cause=response.text,
+        ) from error
+
+
+def _reason_without_text(body: dict) -> str:
+    """The one that Gemini gives, for example when its safety filters block the answer."""
+    blocked = (body.get('promptFeedback') or {}).get('blockReason')
+    finished = [candidate.get('finishReason') for candidate in body.get('candidates') or []]
+    return blocked or next(filter(None, finished), 'respuesta vacía')

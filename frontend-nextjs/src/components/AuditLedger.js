@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Layers, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import Alert from './Alert';
 import { fastapi } from '../lib/api';
 import { useLoader } from '../lib/useLoader';
 import { formatDate } from '../lib/dates';
@@ -9,7 +10,7 @@ const STATUS = {
   unverified: {
     color: '245, 158, 11',
     Icon: AlertTriangle,
-    text: 'No se pudo verificar la cadena. Intenta de nuevo en un momento.',
+    text: 'No se pudo verificar la cadena.',
   },
   valid: {
     color: '16, 185, 129',
@@ -109,6 +110,7 @@ export default function AuditLedger() {
           <Icon size={20} />
           <span>{text}</span>
         </div>
+        <Alert compact>{!checking && error}</Alert>
         <p className="audit-total">
           Total Bloques: <strong>{ledger.length}</strong>
         </p>

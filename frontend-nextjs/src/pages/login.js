@@ -26,11 +26,7 @@ export default function Login() {
       );
       router.push('/');
     } catch (err) {
-      setError(
-        err.status === 429
-          ? 'Demasiados intentos. Espera un momento y vuelve a intentarlo.'
-          : err.message
-      );
+      setError(err);
     } finally {
       setLoading(false);
     }
